@@ -13,6 +13,7 @@
     "db:push": "prisma db push",
     "db:seed": "prisma db seed",
     "db:import": "tsx prisma/import-csv.ts",
+    "db:import-av": "tsx prisma/import-av.ts",
     "db:resync": "tsx prisma/resync.ts",
     "db:audit-prices": "tsx prisma/audit-prices.ts",
     "db:studio": "prisma studio"

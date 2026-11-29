@@ -591,6 +591,38 @@ unit rather than folded into the household's ongoing balance.
   silently break the ledger" reasoning as removing a person from the app
   entirely.
 
+## 8. AV Collections module
+
+A small fancy-jewellery business (earrings, chains, rings, bracelets, clips,
+hair bands), moved here from `AV_Collections_Sales.xlsx`. Everything under
+`/av` is **admin-only** (PIN) — purchase prices and profit are private, and
+every server action re-checks the admin cookie.
+
+| Excel sheet    | App                                                         |
+| -------------- | ----------------------------------------------------------- |
+| Stock Report   | `/av/stock` — `AvCategory` + `AvProduct` (code E005, prices, stock, source) |
+| Statement      | `/av/statement` — `AvLedgerEntry`, running balance computed on read |
+| (new)          | `/av/sales` — bills (`AvSale` + `AvSaleItem`), PDF and WhatsApp share |
+
+- **New sale** picks products; stock comes off (`AvStockMove` SALE) and a paid
+  bill writes its own Received line in the statement. A *pending* bill has no
+  line until it is marked paid. Editing or deleting a bill puts its stock back.
+- **Purchase** writes a Sent line and adds stock to the picked products.
+- **Correct the stock** on a product records the difference as an ADJUST move,
+  so a product's stock always equals the sum of its moves.
+- The bill PDF (`src/lib/av/bill.ts`) is A5 vector text; it prints "Rs." because
+  jsPDF's built-in fonts have no ₹ glyph.
+
+Import the spreadsheet data (also run by `npm run db:seed`; safe to re-run):
+
+```bash
+npm run db:import-av
+```
+
+The Excel's old sales have no item detail, so they come in as statement lines
+only; stock starts at each product's Purchase Qty. Count the shelf once and use
+*Correct the stock* to bring it in line.
+
 ## App structure
 
 ```
