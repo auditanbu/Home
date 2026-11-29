@@ -8,6 +8,7 @@
  *                   as Purchase, and the remark column becomes the note)
  *
  * Usage: npm run db:import-av
+ *        npx tsx prisma/import-av.ts --if-empty   (only into an empty module; run on every boot)
  *
  * Safe to re-run. A product already in the app keeps its stock (it has had
  * sales since) and only has its prices and description refreshed. Statement
@@ -133,6 +134,16 @@ async function main() {
   const data = JSON.parse(await readFile(join(here, "data", "av-collections.json"), "utf8")) as AvData;
   const prisma = createScriptClient();
   try {
+    // --if-empty: the boot-time form (docker-entrypoint.sh). Loads the
+    // spreadsheet only into a module that has never held any data, so it runs
+    // once on the first deploy and never again — later deletions stay deleted.
+    if (process.argv.includes("--if-empty")) {
+      const [products, lines] = await Promise.all([prisma.avProduct.count(), prisma.avLedgerEntry.count()]);
+      if (products > 0 || lines > 0) {
+        console.log("AV Collections: data already present, import skipped.");
+        return;
+      }
+    }
     const result = await importAvCollections(prisma, data);
     console.log(
       `AV Collections: ${result.categories} categories, ${result.createdProducts} new products, ${result.createdLines} new statement lines.`,
