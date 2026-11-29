@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { createScriptClient, importMasterData, type MasterData } from "./master-import.js";
 import { importFamilyTree, type FamilyTreeData } from "./import-family-tree.js";
+import { importAvCollections, type AvData } from "./import-av.js";
 import { monthKeyOf, listNameFor } from "../src/lib/dates.js";
 import { DEFAULT_CATEGORIES, DEFAULT_METHODS } from "../src/lib/expenses/defaults.js";
 
@@ -228,6 +229,12 @@ async function main() {
 
     console.log("✔ Expense tracker seeded");
     await seedExpenseDefaults(prisma);
+
+    const avRaw = await readFile(join(here, "data", "av-collections.json"), "utf8");
+    const avResult = await importAvCollections(prisma, JSON.parse(avRaw) as AvData);
+    console.log("✔ AV Collections seeded");
+    console.log(`   products:        ${avResult.createdProducts} created`);
+    console.log(`   statement lines: ${avResult.createdLines} created`);
 
     if (process.env.SEED_DEMO === "1") {
       await seedDemoHistory(prisma);

@@ -102,8 +102,53 @@ const HISTORY_TAB: Tab = {
   ),
 };
 
+const AV_HOME_TAB: Tab = {
+  href: "/av",
+  label: "AV Home",
+  icon: (active) => (
+    <svg viewBox="0 0 24 24" className="h-6 w-6" aria-hidden {...strokeProps}>
+      <path d="M6.5 4h11l3 4.5L12 20 3.5 8.5z" fill={active ? "currentColor" : "none"} />
+      <path d="M3.5 8.5h17" stroke={active ? "#fff" : "currentColor"} />
+    </svg>
+  ),
+};
+
+const AV_SALES_TAB: Tab = {
+  href: "/av/sales",
+  label: "Sales",
+  icon: (active) => (
+    <svg viewBox="0 0 24 24" className="h-6 w-6" aria-hidden {...strokeProps}>
+      <path d="M6 3.5h12v17l-3-2-3 2-3-2-3 2z" fill={active ? "currentColor" : "none"} />
+      <path d="M9 8.5h6M9 12h6" stroke={active ? "#fff" : "currentColor"} />
+    </svg>
+  ),
+};
+
+const AV_STOCK_TAB: Tab = {
+  href: "/av/stock",
+  label: "Stock",
+  icon: (active) => (
+    <svg viewBox="0 0 24 24" className="h-6 w-6" aria-hidden {...strokeProps}>
+      <path d="M3.5 8 12 3.5 20.5 8v8L12 20.5 3.5 16z" fill={active ? "currentColor" : "none"} />
+      <path d="M3.5 8 12 12.5 20.5 8M12 12.5v8" stroke={active ? "#fff" : "currentColor"} />
+    </svg>
+  ),
+};
+
+const AV_STATEMENT_TAB: Tab = {
+  href: "/av/statement",
+  label: "Statement",
+  icon: (active) => (
+    <svg viewBox="0 0 24 24" className="h-6 w-6" aria-hidden {...strokeProps}>
+      <rect x="4" y="3.5" width="16" height="17" rx="2" fill={active ? "currentColor" : "none"} />
+      <path d="M8 8h8M8 12h8M8 16h5" stroke={active ? "#fff" : "currentColor"} />
+    </svg>
+  ),
+};
+
 function isActive(pathname: string, href: string) {
   if (href === "/") return pathname === "/";
+  if (href === "/av") return pathname === "/av";
   if (href === "/grocery") {
     return pathname === "/grocery" || pathname.startsWith("/grocery/lists") || pathname.startsWith("/grocery/items");
   }
@@ -119,10 +164,13 @@ function isActive(pathname: string, href: string) {
 export function AppNav() {
   const pathname = usePathname() ?? "/";
   const inGrocery = pathname.startsWith("/grocery");
+  const inAv = pathname === "/av" || pathname.startsWith("/av/");
 
   const tabs: Tab[] = inGrocery
     ? [HOME_TAB, GROCERY_TAB, MASTER_TAB, HISTORY_TAB]
-    : [HOME_TAB, GROCERY_TAB, EXPENSES_TAB, PETROL_TAB, FAMILY_TAB];
+    : inAv
+      ? [HOME_TAB, AV_HOME_TAB, AV_SALES_TAB, AV_STOCK_TAB, AV_STATEMENT_TAB]
+      : [HOME_TAB, GROCERY_TAB, EXPENSES_TAB, PETROL_TAB, FAMILY_TAB];
 
   return (
     <>

@@ -1,0 +1,917 @@
+{
+  "supplier": {
+    "name": "Praveen Stores, Erode",
+    "phone": "9629137499",
+    "address": "#32, Sulthanpet street, Erode - 638001"
+  },
+  "categories": [
+    {
+      "name": "Clip",
+      "codePrefix": "HC"
+    },
+    {
+      "name": "Hair Band",
+      "codePrefix": "HB"
+    },
+    {
+      "name": "Earring",
+      "codePrefix": "E"
+    },
+    {
+      "name": "Angle Bracelet",
+      "codePrefix": "AB"
+    },
+    {
+      "name": "Beed Bracelet",
+      "codePrefix": "BB"
+    },
+    {
+      "name": "Bracelet",
+      "codePrefix": "B"
+    },
+    {
+      "name": "Chain",
+      "codePrefix": "C"
+    },
+    {
+      "name": "Ring",
+      "codePrefix": "R"
+    }
+  ],
+  "products": [
+    {
+      "code": "HC001",
+      "category": "Clip",
+      "qty": 6,
+      "unit": "SET",
+      "purchasePrice": 10,
+      "sellingPrice": 30,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "HC002",
+      "category": "Clip",
+      "qty": 6,
+      "unit": "SET",
+      "purchasePrice": 8,
+      "sellingPrice": 25,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "HC003",
+      "category": "Clip",
+      "qty": 1,
+      "unit": "SET",
+      "purchasePrice": 12,
+      "sellingPrice": 30,
+      "source": "Old",
+      "description": "Colour stone butterfly"
+    },
+    {
+      "code": "HB001",
+      "category": "Hair Band",
+      "qty": 6,
+      "unit": "POCKET",
+      "purchasePrice": 5.33,
+      "sellingPrice": 15,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "E001",
+      "category": "Earring",
+      "qty": 2,
+      "unit": "SET",
+      "purchasePrice": 45,
+      "sellingPrice": 100,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "E002",
+      "category": "Earring",
+      "qty": 2,
+      "unit": "SET",
+      "purchasePrice": 80,
+      "sellingPrice": 130,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "E003",
+      "category": "Earring",
+      "qty": 1,
+      "unit": "SET",
+      "purchasePrice": 90,
+      "sellingPrice": 150,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "E004",
+      "category": "Earring",
+      "qty": 1,
+      "unit": "SET",
+      "purchasePrice": 55,
+      "sellingPrice": 110,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "E005",
+      "category": "Earring",
+      "qty": 12,
+      "unit": "SET",
+      "purchasePrice": 55,
+      "sellingPrice": 80,
+      "source": "Old",
+      "description": "Butterfly, Soolam, Sunflower"
+    },
+    {
+      "code": "E006",
+      "category": "Earring",
+      "qty": 6,
+      "unit": "SET",
+      "purchasePrice": 50,
+      "sellingPrice": 70,
+      "source": "Old",
+      "description": "Leaf - colour stone and white stone"
+    },
+    {
+      "code": "E007",
+      "category": "Earring",
+      "qty": 2,
+      "unit": "SET",
+      "purchasePrice": 55,
+      "sellingPrice": 75,
+      "source": "Old",
+      "description": "Butterfly - 1stone"
+    },
+    {
+      "code": "E008",
+      "category": "Earring",
+      "qty": 5,
+      "unit": "SET",
+      "purchasePrice": 55,
+      "sellingPrice": 85,
+      "source": "Old",
+      "description": "Star and 3 stone"
+    },
+    {
+      "code": "E009",
+      "category": "Earring",
+      "qty": 6,
+      "unit": "SET",
+      "purchasePrice": 30,
+      "sellingPrice": 50,
+      "source": "Old",
+      "description": "Ring type and one stone"
+    },
+    {
+      "code": "E010",
+      "category": "Earring",
+      "qty": 3,
+      "unit": "SET",
+      "purchasePrice": 55,
+      "sellingPrice": 90,
+      "source": "Old",
+      "description": "Small thilagam and Hearteen - 8stone"
+    },
+    {
+      "code": "E011",
+      "category": "Earring",
+      "qty": 10,
+      "unit": "SET",
+      "purchasePrice": 65,
+      "sellingPrice": 90,
+      "source": "Old",
+      "description": "V-type, Triangle type, Infinity type, Square type, Half flower type, Half circle"
+    },
+    {
+      "code": "E012",
+      "category": "Earring",
+      "qty": 2,
+      "unit": "SET",
+      "purchasePrice": 80,
+      "sellingPrice": 110,
+      "source": "Old",
+      "description": "Pink stone, White stone"
+    },
+    {
+      "code": "E013",
+      "category": "Earring",
+      "qty": 1,
+      "unit": "SET",
+      "purchasePrice": 65,
+      "sellingPrice": 110,
+      "source": "Old",
+      "description": "Hearteen type"
+    },
+    {
+      "code": "E014",
+      "category": "Earring",
+      "qty": 2,
+      "unit": "SET",
+      "purchasePrice": 70,
+      "sellingPrice": 100,
+      "source": "Old",
+      "description": "Gold type"
+    },
+    {
+      "code": "E015",
+      "category": "Earring",
+      "qty": 1,
+      "unit": "SET",
+      "purchasePrice": 90,
+      "sellingPrice": 130,
+      "source": "Old",
+      "description": "Big kammal"
+    },
+    {
+      "code": "E016",
+      "category": "Earring",
+      "qty": 1,
+      "unit": "SET",
+      "purchasePrice": 100,
+      "sellingPrice": 150,
+      "source": "Old",
+      "description": "Gold type"
+    },
+    {
+      "code": "E017",
+      "category": "Earring",
+      "qty": 1,
+      "unit": "SET",
+      "purchasePrice": 70,
+      "sellingPrice": 160,
+      "source": "Old",
+      "description": "Gold Stone type"
+    },
+    {
+      "code": "E018",
+      "category": "Earring",
+      "qty": 1,
+      "unit": "SET",
+      "purchasePrice": 110,
+      "sellingPrice": 190,
+      "source": "Old",
+      "description": "Rose gold - Big"
+    },
+    {
+      "code": "E019",
+      "category": "Earring",
+      "qty": 1,
+      "unit": "SET",
+      "purchasePrice": 120,
+      "sellingPrice": 200,
+      "source": "Old",
+      "description": null
+    },
+    {
+      "code": "AB001",
+      "category": "Angle Bracelet",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 65,
+      "sellingPrice": 110,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "AB002",
+      "category": "Angle Bracelet",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 110,
+      "sellingPrice": 170,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "AB003",
+      "category": "Angle Bracelet",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 130,
+      "sellingPrice": 200,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "AB004",
+      "category": "Angle Bracelet",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 120,
+      "sellingPrice": 170,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "AB005",
+      "category": "Angle Bracelet",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 110,
+      "sellingPrice": 155,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "AB006",
+      "category": "Angle Bracelet",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 100,
+      "sellingPrice": 150,
+      "source": "Old",
+      "description": "Angle bracelet - Stone type"
+    },
+    {
+      "code": "AB007",
+      "category": "Angle Bracelet",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 80,
+      "sellingPrice": 130,
+      "source": "Old",
+      "description": "Angle bracelet - Half flower type"
+    },
+    {
+      "code": "BB001",
+      "category": "Beed Bracelet",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 25,
+      "sellingPrice": 45,
+      "source": "Old",
+      "description": "Bead bracelet - with stone"
+    },
+    {
+      "code": "BB002",
+      "category": "Beed Bracelet",
+      "qty": 3,
+      "unit": "PIECE",
+      "purchasePrice": 20,
+      "sellingPrice": 30,
+      "source": "Old",
+      "description": "Bead bracelet - without stone"
+    },
+    {
+      "code": "B001",
+      "category": "Bracelet",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 70,
+      "sellingPrice": 100,
+      "source": "Old",
+      "description": "Small size"
+    },
+    {
+      "code": "B002",
+      "category": "Bracelet",
+      "qty": 2,
+      "unit": "PIECE",
+      "purchasePrice": 90,
+      "sellingPrice": 120,
+      "source": "Old",
+      "description": "Small size"
+    },
+    {
+      "code": "B003",
+      "category": "Bracelet",
+      "qty": 2,
+      "unit": "PIECE",
+      "purchasePrice": 85,
+      "sellingPrice": 130,
+      "source": "Old",
+      "description": "Small size"
+    },
+    {
+      "code": "B004",
+      "category": "Bracelet",
+      "qty": 2,
+      "unit": "PIECE",
+      "purchasePrice": 150,
+      "sellingPrice": 180,
+      "source": "Old",
+      "description": "Small size"
+    },
+    {
+      "code": "B005",
+      "category": "Bracelet",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 100,
+      "sellingPrice": 150,
+      "source": "Old",
+      "description": null
+    },
+    {
+      "code": "C001",
+      "category": "Chain",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 36,
+      "sellingPrice": 65,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "C002",
+      "category": "Chain",
+      "qty": 2,
+      "unit": "PIECE",
+      "purchasePrice": 55,
+      "sellingPrice": 90,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "C003",
+      "category": "Chain",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 110,
+      "sellingPrice": 175,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "C004",
+      "category": "Chain",
+      "qty": 5,
+      "unit": "PIECE",
+      "purchasePrice": 50,
+      "sellingPrice": 85,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "C005",
+      "category": "Chain",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 50,
+      "sellingPrice": 75,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "C006",
+      "category": "Chain",
+      "qty": 2,
+      "unit": "PIECE",
+      "purchasePrice": 65,
+      "sellingPrice": 110,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "C007",
+      "category": "Chain",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 75,
+      "sellingPrice": 130,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "C008",
+      "category": "Chain",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 45,
+      "sellingPrice": 70,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "C009",
+      "category": "Chain",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 45,
+      "sellingPrice": 75,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "C010",
+      "category": "Chain",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 75,
+      "sellingPrice": 120,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "C011",
+      "category": "Chain",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 75,
+      "sellingPrice": 130,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "C012",
+      "category": "Chain",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 60,
+      "sellingPrice": 100,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "C013",
+      "category": "Chain",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 100,
+      "sellingPrice": 150,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "C014",
+      "category": "Chain",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 85,
+      "sellingPrice": 150,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "C015",
+      "category": "Chain",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 125,
+      "sellingPrice": 190,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "C016",
+      "category": "Chain",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 125,
+      "sellingPrice": 180,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "C017",
+      "category": "Chain",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 90,
+      "sellingPrice": 140,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "C018",
+      "category": "Chain",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 125,
+      "sellingPrice": 195,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "C019",
+      "category": "Chain",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 105,
+      "sellingPrice": 155,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "C020",
+      "category": "Chain",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 150,
+      "sellingPrice": 210,
+      "source": "Erode",
+      "description": null
+    },
+    {
+      "code": "C021",
+      "category": "Chain",
+      "qty": 1,
+      "unit": "PIECE",
+      "purchasePrice": 75,
+      "sellingPrice": 120,
+      "source": "Old",
+      "description": "Dollar Chain"
+    },
+    {
+      "code": "R001",
+      "category": "Ring",
+      "qty": 14,
+      "unit": "PIECE",
+      "purchasePrice": 35,
+      "sellingPrice": 60,
+      "source": "Old",
+      "description": "Panchaloga ring"
+    },
+    {
+      "code": "R002",
+      "category": "Ring",
+      "qty": 2,
+      "unit": "PIECE",
+      "purchasePrice": 50,
+      "sellingPrice": 80,
+      "source": "Old",
+      "description": "Panchaloga stone ring"
+    },
+    {
+      "code": "R003",
+      "category": "Ring",
+      "qty": 30,
+      "unit": "PIECE",
+      "purchasePrice": 12,
+      "sellingPrice": 40,
+      "source": "Old",
+      "description": "Silver type"
+    }
+  ],
+  "ledger": [
+    {
+      "date": "2026-11-04",
+      "kind": "PURCHASE",
+      "person": "Blessy",
+      "mode": "GPAY",
+      "received": 0,
+      "sent": 4522,
+      "note": null
+    },
+    {
+      "date": "2026-11-04",
+      "kind": "PURCHASE",
+      "person": "Blessy",
+      "mode": "GPAY",
+      "received": 0,
+      "sent": 150,
+      "note": null
+    },
+    {
+      "date": "2026-11-05",
+      "kind": "SALE",
+      "person": "Unknown",
+      "mode": "CASH",
+      "received": 1680,
+      "sent": 0,
+      "note": null
+    },
+    {
+      "date": "2026-11-05",
+      "kind": "SALE",
+      "person": "Unknown",
+      "mode": "GPAY",
+      "received": 350,
+      "sent": 0,
+      "note": null
+    },
+    {
+      "date": "2026-11-05",
+      "kind": "SALE",
+      "person": "Unknown",
+      "mode": "GPAY",
+      "received": 280,
+      "sent": 0,
+      "note": null
+    },
+    {
+      "date": "2026-11-14",
+      "kind": "PURCHASE",
+      "person": "Blessy",
+      "mode": "GPAY",
+      "received": 0,
+      "sent": 2000,
+      "note": null
+    },
+    {
+      "date": "2026-11-18",
+      "kind": "PURCHASE",
+      "person": "Blessy",
+      "mode": "GPAY",
+      "received": 0,
+      "sent": 4259,
+      "note": null
+    },
+    {
+      "date": "2026-11-20",
+      "kind": "SALE",
+      "person": "Unknown",
+      "mode": "GPAY",
+      "received": 80,
+      "sent": 0,
+      "note": null
+    },
+    {
+      "date": "2026-11-20",
+      "kind": "SALE",
+      "person": "Unknown",
+      "mode": "GPAY",
+      "received": 120,
+      "sent": 0,
+      "note": null
+    },
+    {
+      "date": "2026-11-20",
+      "kind": "SALE",
+      "person": "Unknown",
+      "mode": "GPAY",
+      "received": 80,
+      "sent": 0,
+      "note": null
+    },
+    {
+      "date": "2026-11-20",
+      "kind": "SALE",
+      "person": "Unknown",
+      "mode": "GPAY",
+      "received": 210,
+      "sent": 0,
+      "note": null
+    },
+    {
+      "date": "2026-11-22",
+      "kind": "SALE",
+      "person": "Unknown",
+      "mode": "CASH",
+      "received": 640,
+      "sent": 0,
+      "note": null
+    },
+    {
+      "date": "2026-11-22",
+      "kind": "SALE",
+      "person": "Kavya",
+      "mode": "CASH",
+      "received": 185,
+      "sent": 0,
+      "note": null
+    },
+    {
+      "date": "2026-11-22",
+      "kind": "SALE",
+      "person": "Kavya",
+      "mode": "CASH",
+      "received": 75,
+      "sent": 0,
+      "note": null
+    },
+    {
+      "date": "2026-11-22",
+      "kind": "SALE",
+      "person": "Kavya",
+      "mode": "CASH",
+      "received": 120,
+      "sent": 0,
+      "note": null
+    },
+    {
+      "date": "2026-11-22",
+      "kind": "SALE",
+      "person": "Unknown",
+      "mode": "CASH",
+      "received": 120,
+      "sent": 0,
+      "note": null
+    },
+    {
+      "date": "2026-11-22",
+      "kind": "OTHER",
+      "person": "Plastic box",
+      "mode": "CASH",
+      "received": 0,
+      "sent": 200,
+      "note": null
+    },
+    {
+      "date": "2026-11-23",
+      "kind": "SALE",
+      "person": "Santhanalakshmi",
+      "mode": "GPAY",
+      "received": 120,
+      "sent": 0,
+      "note": null
+    },
+    {
+      "date": "2026-11-23",
+      "kind": "SALE",
+      "person": "Tailor sister",
+      "mode": "GPAY",
+      "received": 310,
+      "sent": 0,
+      "note": null
+    },
+    {
+      "date": "2026-11-23",
+      "kind": "SALE",
+      "person": "Vimala akka",
+      "mode": "GPAY",
+      "received": 320,
+      "sent": 0,
+      "note": null
+    },
+    {
+      "date": "2026-11-24",
+      "kind": "SALE",
+      "person": "Unknown",
+      "mode": "GPAY",
+      "received": 330,
+      "sent": 0,
+      "note": null
+    },
+    {
+      "date": "2026-11-25",
+      "kind": "SALE",
+      "person": "Unknown",
+      "mode": "GPAY",
+      "received": 50,
+      "sent": 0,
+      "note": null
+    },
+    {
+      "date": "2026-11-25",
+      "kind": "SALE",
+      "person": "Dharani",
+      "mode": "CASH",
+      "received": 170,
+      "sent": 0,
+      "note": null
+    },
+    {
+      "date": "2026-11-25",
+      "kind": "SALE",
+      "person": "Gowri",
+      "mode": "GPAY",
+      "received": 495,
+      "sent": 0,
+      "note": "Pending"
+    },
+    {
+      "date": "2026-11-27",
+      "kind": "SALE",
+      "person": "Yamuna - VNR",
+      "mode": "GPAY",
+      "received": 300,
+      "sent": 0,
+      "note": null
+    },
+    {
+      "date": "2026-11-27",
+      "kind": "SALE",
+      "person": "Divya - CBE",
+      "mode": "GPAY",
+      "received": 420,
+      "sent": 0,
+      "note": "Shipping charge?"
+    },
+    {
+      "date": "2026-11-27",
+      "kind": "SALE",
+      "person": "Renuka - PPM",
+      "mode": null,
+      "received": 330,
+      "sent": 0,
+      "note": null
+    },
+    {
+      "date": "2026-11-27",
+      "kind": "PURCHASE",
+      "person": "Erode",
+      "mode": "CASH",
+      "received": 0,
+      "sent": 2000,
+      "note": null
+    },
+    {
+      "date": "2026-11-27",
+      "kind": "PURCHASE",
+      "person": "Erode",
+      "mode": "GPAY",
+      "received": 0,
+      "sent": 1100,
+      "note": null
+    }
+  ],
+  "closingBalance": -7446
+}

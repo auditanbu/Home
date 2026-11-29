@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { AdminLoginButton } from "@/components/AdminLoginButton";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { isAdminSession } from "@/lib/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -107,7 +108,28 @@ const MODULES = [
   },
 ] as const;
 
-export default function DashboardPage() {
+/** The jewellery business — shown to admin only, like everything inside it. */
+const AV_MODULE = {
+  href: "/av",
+  name: "AV Collections",
+  description: "Sales bills, jewellery stock and the cash book for the fancy jewellery business.",
+  accent: "bg-[#b0266e]/15 text-[#c2357e]",
+  icon: (
+    <svg viewBox="0 0 24 24" className="h-7 w-7" aria-hidden>
+      <path
+        d="M6.5 4h11l3 4.5L12 20 3.5 8.5z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      <path d="M3.5 8.5h17M9 4l3 16M15 4l-3 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+    </svg>
+  ),
+};
+
+export default async function DashboardPage() {
+  const modules = (await isAdminSession()) ? [...MODULES, AV_MODULE] : MODULES;
   return (
     <div className="space-y-6">
       <header className="flex items-end justify-between gap-3 pt-2">
@@ -124,7 +146,7 @@ export default function DashboardPage() {
       </header>
 
       <section className="space-y-3">
-        {MODULES.map((module) => (
+        {modules.map((module) => (
           <Link
             key={module.href}
             href={module.href}

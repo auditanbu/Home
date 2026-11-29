@@ -557,3 +557,175 @@ model TripParticipant {
   @@unique([tripId, personId])
   @@index([personId])
 }
+
+// ## AV Collections module
+// A small fancy-jewellery business (earrings, chains, rings, bracelets...),
+// imported from "AV_Collections_Sales.xlsx":
+//   Stock Report sheet -> AvCategory ("Product") + AvProduct (one row per ID)
+//   Statement sheet    -> AvLedgerEntry (the cash book: Received / Sent)
+// A bill (AvSale) picks products, takes them out of stock (AvStockMove) and
+// writes its own Received line into the cash book, so the three never drift.
+// Admin-only: purchase prices and profit are not for every visitor.
+
+enum AvUnit {
+  SET
+  POCKET
+  PIECE
+}
+
+enum AvPayMode {
+  CASH
+  GPAY
+  OTHER
+}
+
+enum AvSaleStatus {
+  PAID
+  PENDING
+}
+
+enum AvLedgerKind {
+  SALE
+  PURCHASE
+  OTHER
+}
+
+enum AvMoveReason {
+  /// The quantity a product started with in the app (import or new product).
+  OPENING
+  PURCHASE
+  SALE
+  /// A hand correction — a count, a damaged piece, a gift.
+  ADJUST
+}
+
+/// "Product" column — Earring, Chain, Ring...
+model AvCategory {
+  id         Int      @id @default(autoincrement())
+  name       String   @unique
+  /// Letters of the product codes in this category ("E" for E001), used to
+  /// suggest the next code when a product is added.
+  codePrefix String
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  products AvProduct[]
+}
+
+/// One stock-keeping line of the Stock Report ("ID" column, e.g. E005).
+model AvProduct {
+  id            Int        @id @default(autoincrement())
+  code          String     @unique
+  categoryId    Int
+  description   String?
+  unit          AvUnit     @default(PIECE)
+  purchasePrice Decimal    @db.Decimal(10, 2)
+  sellingPrice  Decimal    @db.Decimal(10, 2)
+  /// On hand now. Always changed together with an AvStockMove, in one
+  /// transaction, so it equals the sum of the product's moves.
+  stockQty      Int        @default(0)
+  /// Where it was bought — "Erode", "Old" (stock from before the app).
+  source        String?
+  isActive      Boolean    @default(true)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  category  AvCategory    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  moves     AvStockMove[]
+  saleItems AvSaleItem[]
+
+  @@index([categoryId])
+}
+
+/// Every change to a product's stock, with why.
+model AvStockMove {
+  id            Int          @id @default(autoincrement())
+  productId     Int
+  qtyChange     Int
+  reason        AvMoveReason
+  at            DateTime     @default(now())
+  note          String?
+  /// Set for SALE moves; removed with the bill.
+  saleId        Int?
+  /// Set for PURCHASE moves: the cash-book line that paid for them.
+  ledgerEntryId Int?
+  createdAt     DateTime     @default(now())
+
+  product     AvProduct      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sale        AvSale?        @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  ledgerEntry AvLedgerEntry? @relation(fields: [ledgerEntryId], references: [id], onDelete: SetNull)
+
+  @@index([productId, at])
+  @@index([saleId])
+  @@index([ledgerEntryId])
+}
+
+/// A customer bill.
+model AvSale {
+  id            Int          @id @default(autoincrement())
+  billNo        Int          @unique
+  soldAt        DateTime
+  monthKey      String
+  customerName  String?
+  customerPhone String?
+  mode          AvPayMode    @default(CASH)
+  status        AvSaleStatus @default(PAID)
+  discount      Decimal      @default(0) @db.Decimal(10, 2)
+  shipping      Decimal      @default(0) @db.Decimal(10, 2)
+  /// Items less discount plus shipping — what the customer pays.
+  total         Decimal      @db.Decimal(10, 2)
+  note          String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  items       AvSaleItem[]
+  moves       AvStockMove[]
+  ledgerEntry AvLedgerEntry?
+
+  @@index([monthKey])
+  @@index([soldAt])
+}
+
+/// One product line on a bill. Prices are copied at sale time so a later
+/// price change does not rewrite old bills or their profit.
+model AvSaleItem {
+  id            Int     @id @default(autoincrement())
+  saleId        Int
+  productId     Int
+  qty           Int
+  unitPrice     Decimal @db.Decimal(10, 2)
+  purchasePrice Decimal @db.Decimal(10, 2)
+
+  sale    AvSale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product AvProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([saleId])
+  @@index([productId])
+}
+
+/// One line of the Statement (cash book). Balance is a running sum worked
+/// out when it is read, never stored, so correcting an old line cannot leave
+/// every later balance wrong.
+model AvLedgerEntry {
+  id        Int          @id @default(autoincrement())
+  at        DateTime
+  monthKey  String
+  kind      AvLedgerKind
+  /// "Person" column — customer, supplier, or what it was for.
+  person    String?
+  mode      AvPayMode?
+  received  Decimal      @default(0) @db.Decimal(10, 2)
+  sent      Decimal      @default(0) @db.Decimal(10, 2)
+  note      String?
+  /// The bill this line was written for. A sale's line is kept in step with
+  /// the bill and goes when the bill goes.
+  saleId    Int?         @unique
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  sale  AvSale?       @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  moves AvStockMove[]
+
+  @@index([monthKey])
+  @@index([at])
+}
