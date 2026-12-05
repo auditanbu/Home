@@ -50,6 +50,21 @@ function amountText(value: number): string {
   return String(Math.round(value * 100) / 100);
 }
 
+function TrashIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px] flex-none" aria-hidden>
+      <path
+        d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10.5 10.5v5.5M13.5 10.5v5.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function RemoveButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button
@@ -59,16 +74,7 @@ function RemoveButton({ label, onClick }: { label: string; onClick: () => void }
       title={label}
       className="flex h-8 w-8 flex-none items-center justify-center rounded-full text-ios-red active:bg-ios-red-soft"
     >
-      <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" aria-hidden>
-        <path
-          d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10.5 10.5v5.5M13.5 10.5v5.5"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
+      <TrashIcon />
     </button>
   );
 }
@@ -225,7 +231,8 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
 
   const submit = () => {
     setError(null);
-    if (items.some((item) => item.categoryId === null)) {
+    const keptItems = items.filter((item) => item.qty > 0);
+    if (keptItems.some((item) => item.categoryId === null)) {
       setError("Pick a category for every new item.");
       return;
     }
@@ -237,7 +244,7 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
         amount: null,
         note,
         lines: lines.map((l) => ({ productId: l.productId, qty: l.qty, purchasePrice: parseAmount(l.cost) })),
-        newItems: items.map((item) => ({
+        newItems: keptItems.map((item) => ({
           categoryId: item.categoryId as number,
           code: item.code,
           description: item.description,
@@ -338,10 +345,7 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
           <div className="space-y-3">
             {items.map((item, index) => (
               <div key={item.key} className="space-y-2.5 overflow-hidden rounded-ios bg-ios-surface-2 p-3 ring-1 ring-inset ring-ios-separator">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[13px] font-medium text-ios-label-2">Item {index + 1} · category</span>
-                  <RemoveButton label="Remove item" onClick={() => setItems((c) => c.filter((i) => i.key !== item.key))} />
-                </div>
+                <span className="block text-[13px] font-medium text-ios-label-2">Item {index + 1} · category</span>
                 <div data-category-row className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {categories.map((category) => (
                     <span key={category.id} className="flex-none">
@@ -413,8 +417,18 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
                 </div>
 
                 <div className="flex items-center justify-between">
-                  <QtyStepper value={item.qty} onChange={(qty) => updateItem(item.key, { qty })} />
-                  {item.qty > 1 && parseAmount(item.purchase) > 0 ? (
+                  <QtyStepper value={item.qty} min={0} onChange={(qty) => updateItem(item.key, { qty })} />
+                  {/* Taking the count down to 0 is how an item is let go of: only then does delete appear. */}
+                  {item.qty === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setItems((c) => c.filter((i) => i.key !== item.key))}
+                      className="flex h-9 items-center gap-1.5 rounded-full bg-ios-red-soft px-3.5 text-[14px] font-semibold text-ios-red active:scale-95"
+                    >
+                      <TrashIcon />
+                      Delete item
+                    </button>
+                  ) : item.qty > 1 && parseAmount(item.purchase) > 0 ? (
                     <span className="text-[13px] text-ios-label-2">{inr(item.qty * parseAmount(item.purchase))} for {item.qty}</span>
                   ) : null}
                 </div>
