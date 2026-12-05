@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   icons: { icon: "/icons/av-512.png", apple: "/icons/av-apple-touch-icon.png" },
 };
 
-export const viewport: Viewport = { themeColor: "#7a1f3d" };
+export const viewport: Viewport = { themeColor: "#fbf5ea" };
 
 /**
  * The whole module is admin-only: purchase prices and profit are not for

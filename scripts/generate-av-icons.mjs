@@ -1,30 +1,38 @@
 /**
- * Renders the AV Collections PWA icons (public/icons/av-*.png) from an inline
- * SVG: a white gem on a maroon field, inside the maskable safe zone.
- * Run: `node scripts/generate-av-icons.mjs`
+ * Renders the AV Collections PWA icons (public/icons/av-*.png) from
+ * scripts/assets/av-icon-source.png (the gold AV Collections logo).
+ * Run after replacing the source: `node scripts/generate-av-icons.mjs`
+ *
+ * "any" icons are plain resizes. The maskable icon shrinks the logo to 72%
+ * on the logo's own cream background so the ring survives the circular /
+ * rounded-square crop that Android applies.
  */
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 
 const iconsDir = join(dirname(fileURLToPath(import.meta.url)), "..", "public", "icons");
+const source = await readFile(join(iconsDir, "..", "..", "scripts", "assets", "av-icon-source.png"));
+const CREAM = { r: 253, g: 248, b: 238, alpha: 1 };
 
-const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <rect width="1024" height="1024" fill="#7a1f3d"/>
-  <g fill="none" stroke="#fff" stroke-width="30" stroke-linejoin="round" stroke-linecap="round">
-    <path d="M312 300h400l120 170-320 300-320-300z" fill="#fff" fill-opacity=".15"/>
-    <path d="M192 470h640M432 300l-80 170 160 300 160-300-80-170"/>
-  </g>
-</svg>`;
-
-const targets = [
+const plain = [
   { file: "av-192.png", size: 192 },
   { file: "av-512.png", size: 512 },
-  { file: "av-maskable-512.png", size: 512 },
   { file: "av-apple-touch-icon.png", size: 180 },
 ];
-for (const { file, size } of targets) {
-  await writeFile(join(iconsDir, file), await sharp(Buffer.from(svg)).resize(size, size).png().toBuffer());
+for (const { file, size } of plain) {
+  await writeFile(join(iconsDir, file), await sharp(source).resize(size, size).png().toBuffer());
   console.log(`✔ ${file}`);
 }
+
+const inner = Math.round(512 * 0.72);
+const logo = await sharp(source).resize(inner, inner).png().toBuffer();
+await writeFile(
+  join(iconsDir, "av-maskable-512.png"),
+  await sharp({ create: { width: 512, height: 512, channels: 4, background: CREAM } })
+    .composite([{ input: logo, gravity: "center" }])
+    .png()
+    .toBuffer(),
+);
+console.log("✔ av-maskable-512.png");
