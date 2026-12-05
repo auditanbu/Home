@@ -104,7 +104,7 @@ const HISTORY_TAB: Tab = {
 
 const AV_HOME_TAB: Tab = {
   href: "/av",
-  label: "AV Home",
+  label: "Home",
   icon: (active) => (
     <svg viewBox="0 0 24 24" className="h-6 w-6" aria-hidden {...strokeProps}>
       <path d="M6.5 4h11l3 4.5L12 20 3.5 8.5z" fill={active ? "currentColor" : "none"} />
@@ -169,7 +169,7 @@ export function AppNav() {
   const tabs: Tab[] = inGrocery
     ? [HOME_TAB, GROCERY_TAB, MASTER_TAB, HISTORY_TAB]
     : inAv
-      ? [HOME_TAB, AV_HOME_TAB, AV_SALES_TAB, AV_STOCK_TAB, AV_STATEMENT_TAB]
+      ? [AV_HOME_TAB, AV_SALES_TAB, AV_STOCK_TAB, AV_STATEMENT_TAB]
       : [HOME_TAB, GROCERY_TAB, EXPENSES_TAB, PETROL_TAB, FAMILY_TAB];
 
   return (
@@ -177,8 +177,8 @@ export function AppNav() {
       {/* iPad / desktop: persistent sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-ios-separator bg-ios-surface px-4 py-8 md:flex">
         <div className="px-3">
-          <p className="text-[22px] font-semibold tracking-tight">Home</p>
-          <p className="text-sm text-ios-label-2">Household hub</p>
+          <p className="text-[22px] font-semibold tracking-tight">{inAv ? "AV Collections" : "Home"}</p>
+          <p className="text-sm text-ios-label-2">{inAv ? "Jewellery business" : "Household hub"}</p>
         </div>
         <nav className="mt-8 flex flex-col gap-1">
           {tabs.map((tab) => {

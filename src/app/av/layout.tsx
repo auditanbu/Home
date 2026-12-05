@@ -1,5 +1,19 @@
+import type { Metadata, Viewport } from "next";
+
 import { AdminLoginButton } from "@/components/AdminLoginButton";
 import { isAdminSession } from "@/lib/admin";
+
+/** AV Collections installs as its own app: own manifest (scope /av/), name and icons. */
+export const metadata: Metadata = {
+  title: "AV Collections",
+  description: "Sales bills, jewellery stock and cash book for AV Collections.",
+  applicationName: "AV Collections",
+  manifest: "/av/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "AV Collections", statusBarStyle: "default" },
+  icons: { icon: "/icons/av-512.png", apple: "/icons/av-apple-touch-icon.png" },
+};
+
+export const viewport: Viewport = { themeColor: "#7a1f3d" };
 
 /**
  * The whole module is admin-only: purchase prices and profit are not for
