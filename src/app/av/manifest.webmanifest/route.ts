@@ -18,7 +18,7 @@ export function GET() {
     display: "standalone",
     orientation: "portrait",
     background_color: "#f2f2f7",
-    theme_color: "#7a1f3d",
+    theme_color: "#fbf5ea",
     categories: ["business", "finance"],
     icons: [
       { src: "/icons/av-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
