@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 
 import { Sheet } from "@/components/Sheet";
 import { addCategory, addSupplier, savePurchase } from "@/lib/av/actions";
@@ -16,7 +16,7 @@ import {
   type AvCategoryDTO,
   type AvPayMode,
 } from "@/lib/av/types";
-import { Chip, dateInputToIso, ErrorText, Field, INPUT_CLASS, isoToDateInput, parseAmount, PRIMARY_BUTTON, QtyStepper, SearchIcon, todayIst } from "./ui";
+import { Chip, dateInputToIso, ErrorText, Field, INPUT_CLASS, parseAmount, PRIMARY_BUTTON, QtyStepper, SearchIcon, todayIst } from "./ui";
 
 type Line = { productId: number; qty: number; cost: string };
 
@@ -32,39 +32,87 @@ type NewItem = {
   margin: string;
 };
 
+/** Courier, travel…: written to the cash book as its own line. */
+type Expense = { key: number; label: string; amount: string };
+
 const SMALL_INPUT = "h-10 w-full min-w-0 bg-transparent px-1.5 text-[16px] tabular-nums outline-none";
-const SMALL_BOX = "flex min-w-0 items-center rounded-ios bg-ios-surface px-2.5 ring-1 ring-inset ring-ios-separator";
+const SMALL_BOX = "flex h-10 min-w-0 items-center rounded-ios bg-ios-surface px-2.5 ring-1 ring-inset ring-ios-separator";
+const SMALL_LABEL = "block pb-1 text-[12px] text-ios-label-2";
+const ADD_BUTTON =
+  "h-11 w-full rounded-ios bg-ios-surface-2 text-[15px] font-semibold text-ios-blue ring-1 ring-inset ring-ios-separator active:opacity-60";
+const NEW_SUPPLIER = "__new__";
+const EXPENSE_PRESETS = ["Courier charge", "Travel"];
+const CHEVRON =
+  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6' fill='none' stroke='%238e8e93' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")";
 
 /** Rupees as typed into a field: 160, not 160.00; 162.5 stays 162.5. */
 function amountText(value: number): string {
   return String(Math.round(value * 100) / 100);
 }
 
+function RemoveButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      className="flex h-8 w-8 flex-none items-center justify-center rounded-full text-ios-red active:bg-ios-red-soft"
+    >
+      <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" aria-hidden>
+        <path
+          d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10.5 10.5v5.5M13.5 10.5v5.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </button>
+  );
+}
+
 /**
  * Stock bought in: the payment goes into the cash book as Sent, new pieces
- * become products with the next free code in their category, and restocked
- * products' stock goes up. Supplier, date and payment start as they were on
- * the last purchase entered.
+ * become products with the next free code in their category, restocked
+ * products' stock goes up, and each extra expense (courier, travel) is its own
+ * cash-book line. The supplier and payment start as on the last purchase.
  */
 export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClose: () => void }) {
   const { products, lastPurchase } = catalog;
   const [suppliers, setSuppliers] = useState(catalog.suppliers);
   const [categories, setCategories] = useState(catalog.categories);
-  const [person, setPerson] = useState(lastPurchase.person ?? "");
+  const [person, setPerson] = useState(lastPurchase.person ?? catalog.suppliers[0]?.name ?? "");
   const [newSupplier, setNewSupplier] = useState<string | null>(null);
-  const [date, setDate] = useState(lastPurchase.at ? isoToDateInput(lastPurchase.at) : todayIst());
+  const [date, setDate] = useState(todayIst());
   const [mode, setMode] = useState<AvPayMode>(lastPurchase.mode ?? "GPAY");
   const [items, setItems] = useState<NewItem[]>([]);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
   const [nextKey, setNextKey] = useState(1);
   const [newCategory, setNewCategory] = useState<{ itemKey: number; name: string; prefix: string } | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
-  const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const sheetRef = useRef<HTMLDivElement>(null);
 
-  // A supplier typed before the directory existed (or since removed) still shows, so it can stay picked.
+  // A picked category may sit off the end of its scrolling row — bring it into view.
+  useEffect(() => {
+    sheetRef.current
+      ?.querySelectorAll<HTMLElement>('[data-category-row] [aria-pressed="true"]')
+      .forEach((chip) => {
+        const row = chip.closest<HTMLElement>("[data-category-row]");
+        if (!row) return;
+        const left = chip.offsetLeft - row.offsetLeft;
+        if (left < row.scrollLeft || left + chip.offsetWidth > row.scrollLeft + row.clientWidth) {
+          row.scrollTo({ left: left - 12, behavior: "smooth" });
+        }
+      });
+  }, [items]);
+
+  // A supplier typed before the directory existed still shows, so it can stay picked.
   const supplierNames = suppliers.map((s) => s.name);
   if (person && !supplierNames.includes(person)) supplierNames.unshift(person);
 
@@ -77,11 +125,18 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
         .filter((p) => `${p.code} ${p.categoryName} ${p.description ?? ""}`.toLowerCase().includes(needle))
         .slice(0, 10)
     : [];
-  const worked =
+  const itemsCost =
     items.reduce((sum, item) => sum + item.qty * parseAmount(item.purchase), 0) +
     lines.reduce((sum, line) => sum + line.qty * parseAmount(line.cost), 0);
-  const paid = amount.trim() ? parseAmount(amount) : worked;
+  const filledExpenses = expenses.filter((e) => e.label.trim() || parseAmount(e.amount) > 0);
+  const expensesCost = filledExpenses.reduce((sum, e) => sum + parseAmount(e.amount), 0);
+  const paid = itemsCost + expensesCost;
   const pieces = items.reduce((s, i) => s + i.qty, 0) + lines.reduce((s, l) => s + l.qty, 0);
+
+  const takeKey = () => {
+    setNextKey((k) => k + 1);
+    return nextKey;
+  };
 
   const update = (productId: number, patch: Partial<Line>) =>
     setLines((current) => current.map((l) => (l.productId === productId ? { ...l, ...patch } : l)));
@@ -89,12 +144,18 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
   const updateItem = (key: number, patch: Partial<NewItem>) =>
     setItems((current) => current.map((item) => (item.key === key ? { ...item, ...patch } : item)));
 
+  const updateExpense = (key: number, patch: Partial<Expense>) =>
+    setExpenses((current) => current.map((e) => (e.key === key ? { ...e, ...patch } : e)));
+
+  // From the second item on, start with the category of the one before.
   const addItem = () => {
+    const previous = items[items.length - 1];
+    const category = previous ? categories.find((c) => c.id === previous.categoryId) : undefined;
+    const code = category ? suggestCode(category.codePrefix, products, items.map((i) => i.code)) : "";
     setItems((current) => [
       ...current,
-      { key: nextKey, categoryId: null, code: "", description: "", qty: 1, purchase: "", selling: "", margin: "" },
+      { key: takeKey(), categoryId: category?.id ?? null, code, description: "", qty: 1, purchase: "", selling: "", margin: "" },
     ]);
-    setNextKey((k) => k + 1);
   };
 
   const pickCategory = (item: NewItem, category: AvCategoryDTO) => {
@@ -123,6 +184,8 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
       ...(margin.trim() && cost > 0 ? { selling: amountText(sellingFromMargin(cost, parseAmount(margin))) } : {}),
     });
   };
+
+  const addExpense = (label = "") => setExpenses((current) => [...current, { key: takeKey(), label, amount: "" }]);
 
   const createSupplier = () => {
     if (newSupplier === null) return;
@@ -171,7 +234,7 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
         at: dateInputToIso(date),
         person,
         mode,
-        amount: amount.trim() ? parseAmount(amount) : null,
+        amount: null,
         note,
         lines: lines.map((l) => ({ productId: l.productId, qty: l.qty, purchasePrice: parseAmount(l.cost) })),
         newItems: items.map((item) => ({
@@ -182,6 +245,7 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
           purchasePrice: parseAmount(item.purchase),
           sellingPrice: parseAmount(item.selling),
         })),
+        expenses: filledExpenses.map((e) => ({ label: e.label, amount: parseAmount(e.amount) })),
       });
       if (!result.ok) setError(result.error);
       else onClose();
@@ -207,20 +271,30 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
         </div>
       }
     >
-      <div className="space-y-5 pb-3">
+      <div ref={sheetRef} className="space-y-5 pb-3">
         <Field label="Bought from">
-          <div className="flex flex-wrap gap-2">
+          <select
+            value={newSupplier !== null ? NEW_SUPPLIER : person}
+            onChange={(e) => {
+              if (e.target.value === NEW_SUPPLIER) {
+                setNewSupplier("");
+              } else {
+                setNewSupplier(null);
+                setPerson(e.target.value);
+              }
+            }}
+            aria-label="Bought from"
+            className={`${INPUT_CLASS} appearance-none bg-[length:16px] bg-[right_14px_center] bg-no-repeat pr-10`}
+            style={{ backgroundImage: CHEVRON }}
+          >
+            {person === "" ? <option value="">Choose supplier…</option> : null}
             {supplierNames.map((name) => (
-              <Chip key={name} active={person === name} onClick={() => setPerson(name)}>
+              <option key={name} value={name}>
                 {name}
-              </Chip>
+              </option>
             ))}
-            {newSupplier === null ? (
-              <Chip active={false} onClick={() => setNewSupplier("")}>
-                + New
-              </Chip>
-            ) : null}
-          </div>
+            <option value={NEW_SUPPLIER}>+ Add new supplier…</option>
+          </select>
           {newSupplier !== null ? (
             <div className="mt-2 flex gap-2">
               <input
@@ -232,7 +306,7 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
                 }}
                 placeholder="e.g. Praveen Stores, Erode"
                 aria-label="New supplier name"
-                className={`${INPUT_CLASS} h-11 flex-1`}
+                className={`${INPUT_CLASS} h-11 min-w-0 flex-1`}
               />
               <button type="button" onClick={createSupplier} disabled={pending} className="h-11 flex-none rounded-ios bg-ios-blue px-4 text-[15px] font-semibold text-white disabled:opacity-50">
                 Add
@@ -244,8 +318,10 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
           <Field label="Date">
             <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" className={INPUT_CLASS} />
           </Field>
-          <Field label="Paid ₹" hint={worked > 0 && !amount.trim() ? "Purchase price of the items" : undefined}>
-            <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={worked ? String(worked) : "0"} aria-label="Amount paid" className={INPUT_CLASS} />
+          <Field label="Paid ₹" hint={expensesCost > 0 ? `Items ${inr(itemsCost)} + expenses ${inr(expensesCost)}` : "Worked out from the items"}>
+            <output aria-label="Amount paid" className="flex h-12 items-center text-[24px] font-bold tabular-nums">
+              {inr(paid)}
+            </output>
           </Field>
         </div>
         <Field label="Payment">
@@ -260,24 +336,26 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
 
         <Field label="New items">
           <div className="space-y-3">
-            {items.map((item) => (
-              <div key={item.key} className="space-y-2.5 rounded-ios bg-ios-surface-2 p-3 ring-1 ring-inset ring-ios-separator">
+            {items.map((item, index) => (
+              <div key={item.key} className="space-y-2.5 overflow-hidden rounded-ios bg-ios-surface-2 p-3 ring-1 ring-inset ring-ios-separator">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[13px] font-medium text-ios-label-2">Item category</span>
-                  <button type="button" onClick={() => setItems((c) => c.filter((i) => i.key !== item.key))} className="text-[13px] font-medium text-ios-red">
-                    Remove
-                  </button>
+                  <span className="text-[13px] font-medium text-ios-label-2">Item {index + 1} · category</span>
+                  <RemoveButton label="Remove item" onClick={() => setItems((c) => c.filter((i) => i.key !== item.key))} />
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div data-category-row className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {categories.map((category) => (
-                    <Chip key={category.id} active={item.categoryId === category.id} onClick={() => pickCategory(item, category)}>
-                      {category.name}
-                    </Chip>
+                    <span key={category.id} className="flex-none">
+                      <Chip active={item.categoryId === category.id} onClick={() => pickCategory(item, category)}>
+                        {category.name}
+                      </Chip>
+                    </span>
                   ))}
                   {newCategory?.itemKey === item.key ? null : (
-                    <Chip active={false} onClick={() => setNewCategory({ itemKey: item.key, name: "", prefix: "" })}>
-                      + New
-                    </Chip>
+                    <span className="flex-none">
+                      <Chip active={false} onClick={() => setNewCategory({ itemKey: item.key, name: "", prefix: "" })}>
+                        + New
+                      </Chip>
+                    </span>
                   )}
                 </div>
                 {newCategory?.itemKey === item.key ? (
@@ -288,7 +366,7 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
                       onChange={(e) => setNewCategory({ ...newCategory, name: e.target.value })}
                       placeholder="e.g. Necklace"
                       aria-label="New category name"
-                      className={`${INPUT_CLASS} h-11 flex-1 bg-ios-surface`}
+                      className={`${INPUT_CLASS} h-11 min-w-0 flex-1 bg-ios-surface`}
                     />
                     <input
                       value={newCategory.prefix}
@@ -315,19 +393,19 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
 
                 <div className="grid grid-cols-3 gap-2">
                   <label className="block">
-                    <span className="block pb-1 text-[12px] text-ios-label-2">Purchase ₹</span>
+                    <span className={SMALL_LABEL}>Purchase ₹</span>
                     <span className={SMALL_BOX}>
                       <input inputMode="decimal" value={item.purchase} onChange={(e) => setPurchase(item, e.target.value)} placeholder="0" aria-label="Purchase price" className={SMALL_INPUT} />
                     </span>
                   </label>
                   <label className="block">
-                    <span className="block pb-1 text-[12px] text-ios-label-2">Selling ₹</span>
+                    <span className={SMALL_LABEL}>Selling ₹</span>
                     <span className={SMALL_BOX}>
                       <input inputMode="decimal" value={item.selling} onChange={(e) => setSelling(item, e.target.value)} placeholder="0" aria-label="Selling price" className={SMALL_INPUT} />
                     </span>
                   </label>
                   <label className="block">
-                    <span className="block pb-1 text-[12px] text-ios-label-2">Margin %</span>
+                    <span className={SMALL_LABEL}>Margin %</span>
                     <span className={SMALL_BOX}>
                       <input inputMode="decimal" value={item.margin} onChange={(e) => setMargin(item, e.target.value)} placeholder="0" aria-label="Margin percent" className={SMALL_INPUT} />
                     </span>
@@ -342,68 +420,109 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
                 </div>
               </div>
             ))}
-            <button
-              type="button"
-              onClick={addItem}
-              className="h-11 w-full rounded-ios bg-ios-surface-2 text-[15px] font-semibold text-ios-blue ring-1 ring-inset ring-ios-separator active:opacity-60"
-            >
+            <button type="button" onClick={addItem} className={ADD_BUTTON}>
               + Add item
             </button>
           </div>
         </Field>
 
         <Field label="Restock an existing item (optional)">
-          <div className="relative">
-            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ios-label-3">
-              <SearchIcon />
-            </span>
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Code or name" aria-label="Search products" className={`${INPUT_CLASS} pl-10`} />
+          <div className="space-y-3">
+            <div>
+              <div className="relative">
+                <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ios-label-3">
+                  <SearchIcon />
+                </span>
+                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Code or name" aria-label="Search products" className={`${INPUT_CLASS} pl-10`} />
+              </div>
+              {matches.length > 0 ? (
+                <ul className="mt-2 divide-y divide-ios-separator overflow-hidden rounded-ios ring-1 ring-inset ring-ios-separator">
+                  {matches.map((p) => (
+                    <li key={p.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLines((c) => [...c, { productId: p.id, qty: 1, cost: String(p.purchasePrice) }]);
+                          setQuery("");
+                        }}
+                        className="flex w-full items-center gap-3 px-3 py-2.5 text-left active:bg-ios-surface-2"
+                      >
+                        <span className="w-14 flex-none text-[13px] font-semibold text-ios-blue">{p.code}</span>
+                        <span className="min-w-0 flex-1 truncate text-[14px]">{avProductLabel(p)}</span>
+                        <span className="flex-none text-[13px] text-ios-label-3">{p.stockQty} now</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+
+            {lines.map((line) => {
+              const p = byId.get(line.productId);
+              if (!p) return null;
+              return (
+                <div key={line.productId} className="space-y-2.5 rounded-ios bg-ios-surface-2 p-3 ring-1 ring-inset ring-ios-separator">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="min-w-0 truncate text-[15px] font-medium">
+                      <span className="font-semibold text-ios-blue">{p.code}</span> · {avProductLabel(p)}
+                    </p>
+                    <RemoveButton label={`Remove ${p.code}`} onClick={() => setLines((c) => c.filter((l) => l.productId !== line.productId))} />
+                  </div>
+                  <div className="grid grid-cols-2 items-end gap-2">
+                    <div>
+                      <span className={SMALL_LABEL}>Qty</span>
+                      <QtyStepper value={line.qty} onChange={(qty) => update(line.productId, { qty })} />
+                    </div>
+                    <label className="block">
+                      <span className={SMALL_LABEL}>Cost ₹ (each)</span>
+                      <span className={SMALL_BOX}>
+                        <input inputMode="decimal" value={line.cost} onChange={(e) => update(line.productId, { cost: e.target.value })} aria-label={`Cost of ${p.code}`} className={SMALL_INPUT} />
+                      </span>
+                    </label>
+                  </div>
+                </div>
+              );
+            })}
           </div>
-          {matches.length > 0 ? (
-            <ul className="mt-2 divide-y divide-ios-separator overflow-hidden rounded-ios ring-1 ring-inset ring-ios-separator">
-              {matches.map((p) => (
-                <li key={p.id}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLines((c) => [...c, { productId: p.id, qty: 1, cost: String(p.purchasePrice) }]);
-                      setQuery("");
-                    }}
-                    className="flex w-full items-center gap-3 px-3 py-2.5 text-left active:bg-ios-surface-2"
-                  >
-                    <span className="w-14 flex-none text-[13px] font-semibold text-ios-blue">{p.code}</span>
-                    <span className="min-w-0 flex-1 truncate text-[14px]">{avProductLabel(p)}</span>
-                    <span className="flex-none text-[13px] text-ios-label-3">{p.stockQty} now</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
         </Field>
 
-        {lines.map((line) => {
-          const p = byId.get(line.productId);
-          if (!p) return null;
-          return (
-            <div key={line.productId} className="rounded-ios bg-ios-surface-2 p-3 ring-1 ring-inset ring-ios-separator">
-              <div className="flex items-start justify-between gap-2">
-                <p className="min-w-0 truncate text-[15px] font-medium">
-                  {p.code} · {avProductLabel(p)}
-                </p>
-                <button type="button" onClick={() => setLines((c) => c.filter((l) => l.productId !== line.productId))} className="text-[13px] font-medium text-ios-red">
-                  Remove
-                </button>
-              </div>
-              <div className="mt-2 flex items-center gap-3">
-                <QtyStepper value={line.qty} onChange={(qty) => update(line.productId, { qty })} />
-                <div className="flex min-w-0 flex-1 items-center rounded-ios bg-ios-surface px-3 ring-1 ring-inset ring-ios-separator">
-                  <span className="text-[13px] text-ios-label-2">Cost ₹</span>
-                  <input inputMode="decimal" value={line.cost} onChange={(e) => update(line.productId, { cost: e.target.value })} aria-label={`Cost of ${p.code}`} className="h-10 w-full min-w-0 bg-transparent px-1.5 text-[16px] tabular-nums outline-none" />
+        <Field label="Additional expenses (optional)">
+          <div className="space-y-2">
+            {expenses.map((expense) => (
+              <div key={expense.key} className="flex items-center gap-2">
+                <input
+                  value={expense.label}
+                  onChange={(e) => updateExpense(expense.key, { label: e.target.value })}
+                  placeholder="Courier, travel…"
+                  aria-label="Expense"
+                  className={`${INPUT_CLASS} min-w-0 flex-1`}
+                />
+                <div className="flex w-28 flex-none items-center rounded-ios bg-ios-surface-2 px-3 ring-1 ring-inset ring-ios-separator focus-within:ring-2 focus-within:ring-ios-blue">
+                  <span className="text-[15px] text-ios-label-2">₹</span>
+                  <input
+                    inputMode="decimal"
+                    value={expense.amount}
+                    onChange={(e) => updateExpense(expense.key, { amount: e.target.value })}
+                    placeholder="0"
+                    aria-label={`Amount for ${expense.label || "expense"}`}
+                    className="h-12 w-full min-w-0 bg-transparent px-1.5 text-[16px] tabular-nums outline-none"
+                  />
                 </div>
+                <RemoveButton label="Remove expense" onClick={() => setExpenses((c) => c.filter((e) => e.key !== expense.key))} />
               </div>
+            ))}
+            <div className="flex flex-wrap gap-2">
+              {EXPENSE_PRESETS.map((label) => (
+                <Chip key={label} active={false} onClick={() => addExpense(label)}>
+                  + {label}
+                </Chip>
+              ))}
+              <Chip active={false} onClick={() => addExpense()}>
+                + Other expense
+              </Chip>
             </div>
-          );
-        })}
+          </div>
+        </Field>
 
         <Field label="Note">
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" aria-label="Note" className={INPUT_CLASS} />

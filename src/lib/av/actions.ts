@@ -386,6 +386,8 @@ export type PurchaseInput = {
     purchasePrice: number;
     sellingPrice: number;
   }[];
+  /** Courier, travel and the like: each is written to the cash book as its own "Others" line. */
+  expenses?: { label: string; amount: number }[];
 };
 
 /** A purchase: money out in the cash book, and the pieces it bought into stock. */
@@ -405,7 +407,15 @@ export async function savePurchase(input: PurchaseInput): Promise<ActionResult> 
       if (!Number.isInteger(item.qty) || item.qty <= 0) return fail("Quantities must be whole numbers.");
       if (!(item.purchasePrice >= 0) || !(item.sellingPrice >= 0)) return fail(`${item.code}: check the prices.`);
     }
+    const expenses = (input.expenses ?? []).map((e) => ({ label: clean(e.label) ?? "Expense", amount: money(e.amount) }));
+    for (const expense of expenses) {
+      if (!(expense.amount > 0)) return fail(`${expense.label}: enter the amount.`);
+    }
+    const hasStock = newItems.length > 0 || input.lines.length > 0;
+    if (!hasStock && expenses.length === 0) return fail("Add an item or an expense.");
     const person = clean(input.person);
+    const mode = input.mode ?? null;
+    const monthKey = istMonthKey(at);
     await prisma.$transaction(async (tx) => {
       let worked = 0;
       for (const item of newItems) {
@@ -421,48 +431,46 @@ export async function savePurchase(input: PurchaseInput): Promise<ActionResult> 
         const cost = line.purchasePrice ?? Number(product.purchasePrice);
         worked += cost * line.qty;
       }
-      const amount = money(input.amount ?? worked);
-      if (!(amount > 0)) throw new UserError("Enter the amount paid.");
-      const entry = await tx.avLedgerEntry.create({
-        data: {
-          at,
-          monthKey: istMonthKey(at),
-          kind: "PURCHASE",
-          person,
-          mode: input.mode ?? null,
-          received: 0,
-          sent: amount,
-          note: clean(input.note),
-        },
-      });
-      for (const line of input.lines) {
-        await tx.avProduct.update({
-          where: { id: line.productId },
-          data: {
-            stockQty: { increment: line.qty },
-            ...(line.purchasePrice != null && line.purchasePrice >= 0 ? { purchasePrice: money(line.purchasePrice) } : {}),
-          },
-        });
-        await tx.avStockMove.create({
-          data: { productId: line.productId, qtyChange: line.qty, reason: "PURCHASE", at, ledgerEntryId: entry.id },
-        });
-      }
-      for (const item of newItems) {
-        await tx.avProduct.create({
-          data: {
-            code: item.code,
-            categoryId: item.categoryId,
-            description: clean(item.description),
-            purchasePrice: money(item.purchasePrice),
-            sellingPrice: money(item.sellingPrice),
-            source: person,
-            stockQty: item.qty,
-            moves: { create: { qtyChange: item.qty, reason: "PURCHASE", at, ledgerEntryId: entry.id } },
-          },
-        });
-      }
       // A name typed on a purchase always lands in the "Bought from" list.
       if (person) await tx.avSupplier.upsert({ where: { name: person }, update: {}, create: { name: person } });
+      if (hasStock) {
+        const amount = money(input.amount ?? worked);
+        if (!(amount > 0)) throw new UserError("Enter the purchase price.");
+        const entry = await tx.avLedgerEntry.create({
+          data: { at, monthKey, kind: "PURCHASE", person, mode, received: 0, sent: amount, note: clean(input.note) },
+        });
+        for (const line of input.lines) {
+          await tx.avProduct.update({
+            where: { id: line.productId },
+            data: {
+              stockQty: { increment: line.qty },
+              ...(line.purchasePrice != null && line.purchasePrice >= 0 ? { purchasePrice: money(line.purchasePrice) } : {}),
+            },
+          });
+          await tx.avStockMove.create({
+            data: { productId: line.productId, qtyChange: line.qty, reason: "PURCHASE", at, ledgerEntryId: entry.id },
+          });
+        }
+        for (const item of newItems) {
+          await tx.avProduct.create({
+            data: {
+              code: item.code,
+              categoryId: item.categoryId,
+              description: clean(item.description),
+              purchasePrice: money(item.purchasePrice),
+              sellingPrice: money(item.sellingPrice),
+              source: person,
+              stockQty: item.qty,
+              moves: { create: { qtyChange: item.qty, reason: "PURCHASE", at, ledgerEntryId: entry.id } },
+            },
+          });
+        }
+      }
+      for (const expense of expenses) {
+        await tx.avLedgerEntry.create({
+          data: { at, monthKey, kind: "OTHER", person, mode, received: 0, sent: expense.amount, note: expense.label },
+        });
+      }
     });
     revalidateAv();
     return { ok: true };
