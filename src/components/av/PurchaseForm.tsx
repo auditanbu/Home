@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 
-import { Sheet } from "@/components/Sheet";
 import { addCategory, addSupplier, savePurchase } from "@/lib/av/actions";
 import {
   AV_MODES,
@@ -19,6 +20,7 @@ import {
   type AvUnit,
   UNIT_LABEL,
 } from "@/lib/av/types";
+import { AvHeader } from "./AvDashboard";
 import { Chip, dateInputToIso, ErrorText, Field, INPUT_CLASS, parseAmount, PRIMARY_BUTTON, QtyStepper, SearchIcon, todayIst } from "./ui";
 
 type Line = { productId: number; qty: number; cost: string };
@@ -48,6 +50,46 @@ const NEW_SUPPLIER = "__new__";
 const EXPENSE_PRESETS = ["Courier charge", "Travel"];
 const CHEVRON =
   "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6' fill='none' stroke='%238e8e93' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")";
+
+const DRAFT_KEY = "av-purchase-draft";
+
+/** Everything typed so far, kept on this device so an accidental close loses nothing. */
+type Draft = {
+  v: 1;
+  savedAt: string;
+  person: string;
+  date: string;
+  mode: AvPayMode;
+  items: NewItem[];
+  expenses: Expense[];
+  lines: Line[];
+  note: string;
+  nextKey: number;
+};
+
+function readDraft(): Draft | null {
+  try {
+    const raw = window.localStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    const draft = JSON.parse(raw) as Draft;
+    if (draft?.v !== 1 || !Array.isArray(draft.items) || !Array.isArray(draft.lines) || !Array.isArray(draft.expenses)) return null;
+    return draft;
+  } catch {
+    return null;
+  }
+}
+
+function clearDraft() {
+  try {
+    window.localStorage.removeItem(DRAFT_KEY);
+  } catch {
+    // Storage unavailable (private mode): nothing to clear.
+  }
+}
+
+function draftTime(iso: string): string {
+  return new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+}
 
 /** Rupees as typed into a field: 160, not 160.00; 162.5 stays 162.5. */
 function amountText(value: number): string {
@@ -89,14 +131,17 @@ function RemoveButton({ label, onClick }: { label: string; onClick: () => void }
  * products' stock goes up, and each extra expense (courier, travel) is its own
  * cash-book line. The supplier and payment start as on the last purchase.
  */
-export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClose: () => void }) {
+export function PurchaseForm({ catalog, backTo }: { catalog: AvCatalog; backTo: string }) {
+  const router = useRouter();
   const { products, lastPurchase } = catalog;
+  const defaultPerson = lastPurchase.person ?? catalog.suppliers[0]?.name ?? "";
+  const defaultMode: AvPayMode = lastPurchase.mode ?? "GPAY";
   const [suppliers, setSuppliers] = useState(catalog.suppliers);
   const [categories, setCategories] = useState(catalog.categories);
-  const [person, setPerson] = useState(lastPurchase.person ?? catalog.suppliers[0]?.name ?? "");
+  const [person, setPerson] = useState(defaultPerson);
   const [newSupplier, setNewSupplier] = useState<string | null>(null);
   const [date, setDate] = useState(todayIst());
-  const [mode, setMode] = useState<AvPayMode>(lastPurchase.mode ?? "GPAY");
+  const [mode, setMode] = useState<AvPayMode>(defaultMode);
   const [items, setItems] = useState<NewItem[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [nextKey, setNextKey] = useState(1);
@@ -107,6 +152,60 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const sheetRef = useRef<HTMLDivElement>(null);
+  // Null until the saved draft (if any) has been read: nothing is written before that.
+  const [restoredAt, setRestoredAt] = useState<string | null | undefined>(undefined);
+
+  // Bring back what was typed last time on this device.
+  useEffect(() => {
+    const draft = readDraft();
+    if (draft) {
+      const known = new Set(products.map((p) => p.id));
+      setPerson(draft.person);
+      setDate(draft.date);
+      setMode(draft.mode);
+      setItems(draft.items);
+      setExpenses(draft.expenses);
+      setLines(draft.lines.filter((l) => known.has(l.productId)));
+      setNote(draft.note);
+      setNextKey(draft.nextKey);
+    }
+    setRestoredAt(draft ? draft.savedAt : null);
+    // Runs once, on opening the page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Keep the draft up to date as things are typed.
+  useEffect(() => {
+    if (restoredAt === undefined) return;
+    const timer = window.setTimeout(() => {
+      try {
+        if (items.length === 0 && lines.length === 0 && expenses.length === 0 && !note.trim()) {
+          window.localStorage.removeItem(DRAFT_KEY);
+          return;
+        }
+        const draft: Draft = { v: 1, savedAt: new Date().toISOString(), person, date, mode, items, expenses, lines, note, nextKey };
+        window.localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+      } catch {
+        // Storage full or unavailable: the form still works, just without a draft.
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [restoredAt, person, date, mode, items, expenses, lines, note, nextKey]);
+
+  const startFresh = () => {
+    clearDraft();
+    setPerson(defaultPerson);
+    setDate(todayIst());
+    setMode(defaultMode);
+    setItems([]);
+    setExpenses([]);
+    setLines([]);
+    setNote("");
+    setNewCategory(null);
+    setNewSupplier(null);
+    setError(null);
+    setRestoredAt(null);
+  };
 
   // A picked category may sit off the end of its scrolling row — bring it into view.
   useEffect(() => {
@@ -115,9 +214,10 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
       .forEach((chip) => {
         const row = chip.closest<HTMLElement>("[data-category-row]");
         if (!row) return;
-        const left = chip.offsetLeft - row.offsetLeft;
-        if (left < row.scrollLeft || left + chip.offsetWidth > row.scrollLeft + row.clientWidth) {
-          row.scrollTo({ left: left - 12, behavior: "smooth" });
+        const chipBox = chip.getBoundingClientRect();
+        const rowBox = row.getBoundingClientRect();
+        if (chipBox.left < rowBox.left || chipBox.right > rowBox.right) {
+          row.scrollTo({ left: row.scrollLeft + chipBox.left - rowBox.left - 12, behavior: "smooth" });
         }
       });
   }, [items]);
@@ -259,31 +359,34 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
         })),
         expenses: filledExpenses.map((e) => ({ label: e.label, amount: parseAmount(e.amount) })),
       });
-      if (!result.ok) setError(result.error);
-      else onClose();
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      clearDraft();
+      router.push(backTo);
+      router.refresh();
     });
   };
 
   return (
-    <Sheet
-      open
-      onClose={onClose}
-      title="Purchase"
-      subtitle="Money out, stock in"
-      footer={
-        <div className="space-y-2">
-          <ErrorText error={error} />
-          <div className="flex items-center justify-between">
-            <span className="text-[14px] text-ios-label-2">{pieces} pcs into stock</span>
-            <span className="text-[20px] font-bold tabular-nums">{inr(paid)}</span>
-          </div>
-          <button type="button" disabled={pending || !(paid > 0)} onClick={submit} className={PRIMARY_BUTTON}>
-            {pending ? "Saving…" : "Save purchase"}
+    <div className="space-y-5">
+      <AvHeader title="Purchase" eyebrow="Money out, stock in">
+        <Link href={backTo} className="h-9 rounded-full px-3 text-[15px] font-medium leading-9 text-ios-blue active:opacity-60">
+          ‹ Back
+        </Link>
+      </AvHeader>
+
+      {restoredAt ? (
+        <div className="flex items-center justify-between gap-3 rounded-ios bg-ios-blue-soft px-3.5 py-2.5 text-[14px]">
+          <span className="text-ios-label">Draft from {draftTime(restoredAt)} restored.</span>
+          <button type="button" onClick={startFresh} className="flex-none font-semibold text-ios-blue active:opacity-60">
+            Start fresh
           </button>
         </div>
-      }
-    >
-      <div ref={sheetRef} className="space-y-5 pb-3">
+      ) : null}
+
+      <div ref={sheetRef} className="ios-card space-y-5 p-4">
         <Field label="Bought from">
           <select
             value={newSupplier !== null ? NEW_SUPPLIER : person}
@@ -558,6 +661,18 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" aria-label="Note" className={INPUT_CLASS} />
         </Field>
       </div>
-    </Sheet>
+
+      {/* Stays in view above the tab bar, so saving never needs a scroll to the end. */}
+      <div className="sticky bottom-[calc(3.75rem+1px+env(safe-area-inset-bottom))] z-20 -mx-4 space-y-2 border-t border-ios-separator bg-ios-surface/95 px-4 py-3 backdrop-blur-xl md:bottom-0 md:mx-0 md:rounded-ios md:border md:shadow-ios">
+        <ErrorText error={error} />
+        <div className="flex items-center justify-between">
+          <span className="text-[14px] text-ios-label-2">{pieces} pcs into stock</span>
+          <span className="text-[20px] font-bold tabular-nums">{inr(paid)}</span>
+        </div>
+        <button type="button" disabled={pending || !(paid > 0)} onClick={submit} className={PRIMARY_BUTTON}>
+          {pending ? "Saving…" : "Save purchase"}
+        </button>
+      </div>
+    </div>
   );
 }

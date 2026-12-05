@@ -1,11 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import { avProductLabel, inr, LOW_STOCK_AT, marginPercent, UNIT_LABEL, type AvCatalog, type AvProductDTO } from "@/lib/av/types";
 import { AvHeader } from "./AvDashboard";
 import { ProductSheet } from "./ProductSheet";
-import { PurchaseSheet } from "./PurchaseSheet";
 import { Chip, INPUT_CLASS, PlusIcon, SearchIcon } from "./ui";
 
 type Filter = "all" | "in" | "low" | "hidden";
@@ -22,7 +22,6 @@ export function StockList({
   const [filter, setFilter] = useState<Filter>(initialFilter ?? "all");
   const [categoryId, setCategoryId] = useState<number | null>(null);
   const [editing, setEditing] = useState<AvProductDTO | "new" | null>(null);
-  const [purchaseOpen, setPurchaseOpen] = useState(false);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -95,9 +94,9 @@ export function StockList({
               {label}
             </Chip>
           ))}
-          <button type="button" onClick={() => setPurchaseOpen(true)} className="h-9 rounded-full px-3.5 text-[14px] font-semibold text-ios-blue">
+          <Link href="/av/purchase?from=stock" className="h-9 rounded-full px-3.5 text-[14px] font-semibold leading-9 text-ios-blue">
             + Purchase
-          </button>
+          </Link>
         </div>
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
           <Chip active={categoryId === null} onClick={() => setCategoryId(null)}>
@@ -165,7 +164,6 @@ export function StockList({
           onClose={() => setEditing(null)}
         />
       ) : null}
-      {purchaseOpen ? <PurchaseSheet catalog={catalog} onClose={() => setPurchaseOpen(false)} /> : null}
     </div>
   );
 }

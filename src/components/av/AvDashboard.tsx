@@ -8,7 +8,6 @@ import { AdminLoginButton } from "@/components/AdminLoginButton";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { avProductLabel, inr, type AvCatalog, type AvDashboardDTO } from "@/lib/av/types";
 import { LedgerEntrySheet } from "./LedgerEntrySheet";
-import { PurchaseSheet } from "./PurchaseSheet";
 import { SaleSheet } from "./SaleSheet";
 import { SaleRow } from "./SalesList";
 import { MonthSwitcher, PlusIcon } from "./ui";
@@ -43,7 +42,7 @@ function Stat({ label, value, sub, tone }: { label: string; value: string; sub?:
 export function AvDashboard({ dashboard, catalog }: { dashboard: AvDashboardDTO; catalog: AvCatalog }) {
   const { products } = catalog;
   const router = useRouter();
-  const [open, setOpen] = useState<"sale" | "purchase" | "entry" | null>(null);
+  const [open, setOpen] = useState<"sale" | "entry" | null>(null);
   const d = dashboard;
 
   return (
@@ -64,9 +63,9 @@ export function AvDashboard({ dashboard, catalog }: { dashboard: AvDashboardDTO;
         <button type="button" onClick={() => setOpen("sale")} className="ios-card flex flex-col items-center gap-1 py-3 text-[14px] font-semibold text-ios-blue active:scale-[0.98]">
           <span className="text-[22px]">🧾</span>New sale
         </button>
-        <button type="button" onClick={() => setOpen("purchase")} className="ios-card flex flex-col items-center gap-1 py-3 text-[14px] font-semibold text-ios-blue active:scale-[0.98]">
+        <Link href="/av/purchase" className="ios-card flex flex-col items-center gap-1 py-3 text-[14px] font-semibold text-ios-blue active:scale-[0.98]">
           <span className="text-[22px]">📦</span>Purchase
-        </button>
+        </Link>
         <button type="button" onClick={() => setOpen("entry")} className="ios-card flex flex-col items-center gap-1 py-3 text-[14px] font-semibold text-ios-blue active:scale-[0.98]">
           <span className="text-[22px]">✏️</span>Cash entry
         </button>
@@ -156,7 +155,6 @@ export function AvDashboard({ dashboard, catalog }: { dashboard: AvDashboardDTO;
           }}
         />
       ) : null}
-      {open === "purchase" ? <PurchaseSheet catalog={catalog} onClose={() => setOpen(null)} /> : null}
       {open === "entry" ? <LedgerEntrySheet entry={null} onClose={() => setOpen(null)} /> : null}
     </div>
   );
