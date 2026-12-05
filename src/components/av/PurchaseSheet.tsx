@@ -6,6 +6,7 @@ import { Sheet } from "@/components/Sheet";
 import { addCategory, addSupplier, savePurchase } from "@/lib/av/actions";
 import {
   AV_MODES,
+  AV_UNITS,
   avProductLabel,
   inr,
   marginPercent,
@@ -15,6 +16,8 @@ import {
   type AvCatalog,
   type AvCategoryDTO,
   type AvPayMode,
+  type AvUnit,
+  UNIT_LABEL,
 } from "@/lib/av/types";
 import { Chip, dateInputToIso, ErrorText, Field, INPUT_CLASS, parseAmount, PRIMARY_BUTTON, QtyStepper, SearchIcon, todayIst } from "./ui";
 
@@ -30,6 +33,7 @@ type NewItem = {
   purchase: string;
   selling: string;
   margin: string;
+  unit: AvUnit;
 };
 
 /** Courier, travel…: written to the cash book as its own line. */
@@ -153,14 +157,14 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
   const updateExpense = (key: number, patch: Partial<Expense>) =>
     setExpenses((current) => current.map((e) => (e.key === key ? { ...e, ...patch } : e)));
 
-  // From the second item on, start with the category of the one before.
+  // From the second item on, start with the category and qty type of the one before.
   const addItem = () => {
     const previous = items[items.length - 1];
     const category = previous ? categories.find((c) => c.id === previous.categoryId) : undefined;
     const code = category ? suggestCode(category.codePrefix, products, items.map((i) => i.code)) : "";
     setItems((current) => [
       ...current,
-      { key: takeKey(), categoryId: category?.id ?? null, code, description: "", qty: 1, purchase: "", selling: "", margin: "" },
+      { key: takeKey(), categoryId: category?.id ?? null, code, description: "", qty: 1, purchase: "", selling: "", margin: "", unit: previous?.unit ?? "PIECE" },
     ]);
   };
 
@@ -251,6 +255,7 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
           qty: item.qty,
           purchasePrice: parseAmount(item.purchase),
           sellingPrice: parseAmount(item.selling),
+          unit: item.unit,
         })),
         expenses: filledExpenses.map((e) => ({ label: e.label, amount: parseAmount(e.amount) })),
       });
@@ -414,6 +419,17 @@ export function PurchaseSheet({ catalog, onClose }: { catalog: AvCatalog; onClos
                       <input inputMode="decimal" value={item.margin} onChange={(e) => setMargin(item, e.target.value)} placeholder="0" aria-label="Margin percent" className={SMALL_INPUT} />
                     </span>
                   </label>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[13px] text-ios-label-2">Qty type</span>
+                  <div className="flex gap-1.5">
+                    {AV_UNITS.map((option) => (
+                      <Chip key={option} active={item.unit === option} onClick={() => updateItem(item.key, { unit: option })}>
+                        {UNIT_LABEL[option]}
+                      </Chip>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="flex items-center justify-between">

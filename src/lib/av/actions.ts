@@ -385,6 +385,8 @@ export type PurchaseInput = {
     qty: number;
     purchasePrice: number;
     sellingPrice: number;
+    /** How it is counted and sold: No (piece), Set or Pocket. Defaults to piece. */
+    unit?: AvUnit;
   }[];
   /** Courier, travel and the like: each is written to the cash book as its own "Others" line. */
   expenses?: { label: string; amount: number }[];
@@ -459,6 +461,7 @@ export async function savePurchase(input: PurchaseInput): Promise<ActionResult> 
               description: clean(item.description),
               purchasePrice: money(item.purchasePrice),
               sellingPrice: money(item.sellingPrice),
+              unit: item.unit ?? "PIECE",
               source: person,
               stockQty: item.qty,
               moves: { create: { qtyChange: item.qty, reason: "PURCHASE", at, ledgerEntryId: entry.id } },
