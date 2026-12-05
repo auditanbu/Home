@@ -9,6 +9,7 @@ import {
   type AvDashboardDTO,
   type AvLedgerRowDTO,
   type AvProductDTO,
+  type AvCatalog,
   type AvSaleDTO,
   type AvStatementDTO,
 } from "./types";
@@ -72,14 +73,22 @@ export function toSaleDTO(row: SaleRow): AvSaleDTO {
 
 const PRODUCT_ORDER = [{ category: { sortOrder: "asc" } }, { code: "asc" }] satisfies Prisma.AvProductOrderByWithRelationInput[];
 
-export async function getAvCatalog(): Promise<{ categories: AvCategoryDTO[]; products: AvProductDTO[] }> {
-  const [categories, products] = await Promise.all([
+export async function getAvCatalog(): Promise<AvCatalog> {
+  const [categories, products, suppliers, last] = await Promise.all([
     prisma.avCategory.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
     prisma.avProduct.findMany({ include: productInclude, orderBy: PRODUCT_ORDER }),
+    prisma.avSupplier.findMany({ orderBy: { name: "asc" } }),
+    prisma.avLedgerEntry.findFirst({
+      where: { kind: "PURCHASE" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { person: true, mode: true, at: true },
+    }),
   ]);
   return {
     categories: categories.map((c) => ({ id: c.id, name: c.name, codePrefix: c.codePrefix })),
     products: products.map(toProductDTO),
+    suppliers: suppliers.map((s) => ({ id: s.id, name: s.name })),
+    lastPurchase: { person: last?.person ?? null, mode: last?.mode ?? null, at: last?.at.toISOString() ?? null },
   };
 }
 

@@ -149,3 +149,38 @@ export function marginPercent(purchasePrice: number, sellingPrice: number): numb
   if (purchasePrice <= 0) return null;
   return Math.round((sellingPrice / purchasePrice - 1) * 100);
 }
+
+/** The selling price that gives a margin: 50% on 100 is 150. */
+export function sellingFromMargin(purchasePrice: number, margin: number): number {
+  return Math.round(purchasePrice * (1 + margin / 100) * 100) / 100;
+}
+
+/**
+ * Next free code in a category: E019 is followed by E020. `taken` holds codes
+ * not saved yet — the other new pieces on the same purchase — so two new
+ * chains get C022 and C023, not C022 twice.
+ */
+export function suggestCode(prefix: string, products: { code: string }[], taken: string[] = []): string {
+  let highest = 0;
+  let width = 3;
+  for (const code of [...products.map((p) => p.code), ...taken]) {
+    const match = code.match(/^([A-Z]+)(\d+)$/);
+    if (match && match[1] === prefix) {
+      highest = Math.max(highest, Number(match[2]));
+      width = Math.max(width, match[2].length);
+    }
+  }
+  return `${prefix}${String(highest + 1).padStart(width, "0")}`;
+}
+
+export type AvSupplierDTO = { id: number; name: string };
+
+/** The last purchase entered, so the next one starts from the same supplier, date and payment. */
+export type AvPurchaseDefaultsDTO = { person: string | null; mode: AvPayMode | null; at: string | null };
+
+export type AvCatalog = {
+  categories: AvCategoryDTO[];
+  products: AvProductDTO[];
+  suppliers: AvSupplierDTO[];
+  lastPurchase: AvPurchaseDefaultsDTO;
+};

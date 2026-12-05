@@ -8,5 +8,5 @@ export default async function AvPage({ searchParams }: { searchParams: Promise<{
   const params = await searchParams;
   const monthKey = params.month && /^\d{4}-\d{2}$/.test(params.month) ? params.month : monthKeyOf();
   const [dashboard, catalog] = await Promise.all([getAvDashboard(monthKey), getAvCatalog()]);
-  return <AvDashboard dashboard={dashboard} products={catalog.products} />;
+  return <AvDashboard dashboard={dashboard} catalog={catalog} />;
 }

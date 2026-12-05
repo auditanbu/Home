@@ -8,8 +8,7 @@ export default async function AvStockPage({ searchParams }: { searchParams: Prom
   const catalog = await getAvCatalog();
   return (
     <StockList
-      categories={catalog.categories}
-      products={catalog.products}
+      catalog={catalog}
       initialFilter={params.filter === "low" ? "low" : undefined}
     />
   );

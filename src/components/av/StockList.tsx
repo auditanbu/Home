@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 
-import { avProductLabel, inr, LOW_STOCK_AT, marginPercent, UNIT_LABEL, type AvCategoryDTO, type AvProductDTO } from "@/lib/av/types";
+import { avProductLabel, inr, LOW_STOCK_AT, marginPercent, UNIT_LABEL, type AvCatalog, type AvProductDTO } from "@/lib/av/types";
 import { AvHeader } from "./AvDashboard";
 import { ProductSheet } from "./ProductSheet";
 import { PurchaseSheet } from "./PurchaseSheet";
@@ -11,14 +11,13 @@ import { Chip, INPUT_CLASS, PlusIcon, SearchIcon } from "./ui";
 type Filter = "all" | "in" | "low" | "hidden";
 
 export function StockList({
-  categories,
-  products,
+  catalog,
   initialFilter,
 }: {
-  categories: AvCategoryDTO[];
-  products: AvProductDTO[];
+  catalog: AvCatalog;
   initialFilter?: Filter;
 }) {
+  const { categories, products } = catalog;
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>(initialFilter ?? "all");
   const [categoryId, setCategoryId] = useState<number | null>(null);
@@ -166,7 +165,7 @@ export function StockList({
           onClose={() => setEditing(null)}
         />
       ) : null}
-      {purchaseOpen ? <PurchaseSheet products={products} onClose={() => setPurchaseOpen(false)} /> : null}
+      {purchaseOpen ? <PurchaseSheet catalog={catalog} onClose={() => setPurchaseOpen(false)} /> : null}
     </div>
   );
 }

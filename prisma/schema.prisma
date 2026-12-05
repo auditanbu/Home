@@ -599,6 +599,13 @@ enum AvMoveReason {
   ADJUST
 }
 
+/// Who stock is bought from — the "Bought from" list on a purchase.
+model AvSupplier {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  createdAt DateTime @default(now())
+}
+
 /// "Product" column — Earring, Chain, Ring...
 model AvCategory {
   id         Int      @id @default(autoincrement())

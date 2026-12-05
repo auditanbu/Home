@@ -11,6 +11,7 @@ import {
   inr,
   marginPercent,
   REASON_LABEL,
+  suggestCode,
   UNIT_LABEL,
   type AvCategoryDTO,
   type AvMoveDTO,
@@ -18,20 +19,6 @@ import {
   type AvUnit,
 } from "@/lib/av/types";
 import { Chip, ErrorText, Field, INPUT_CLASS, parseAmount, PRIMARY_BUTTON } from "./ui";
-
-/** Next free code in a category: E019 is followed by E020. */
-export function suggestCode(prefix: string, products: AvProductDTO[]): string {
-  let highest = 0;
-  let width = 3;
-  for (const product of products) {
-    const match = product.code.match(/^([A-Z]+)(\d+)$/);
-    if (match && match[1] === prefix) {
-      highest = Math.max(highest, Number(match[2]));
-      width = Math.max(width, match[2].length);
-    }
-  }
-  return `${prefix}${String(highest + 1).padStart(width, "0")}`;
-}
 
 export function ProductSheet({
   product,

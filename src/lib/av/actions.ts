@@ -355,6 +355,17 @@ export async function addCategory(name: string, codePrefix: string): Promise<Act
   });
 }
 
+export async function addSupplier(name: string): Promise<ActionResult<{ id: number; name: string }>> {
+  return guarded(async () => {
+    const trimmed = name.trim();
+    if (!trimmed) return fail("Give the supplier a name.");
+    if (await prisma.avSupplier.findUnique({ where: { name: trimmed } })) return fail(`${trimmed} already exists.`);
+    const row = await prisma.avSupplier.create({ data: { name: trimmed } });
+    revalidateAv();
+    return { ok: true, data: { id: row.id, name: row.name } };
+  });
+}
+
 // ---------------------------------------------------------------- cash book
 
 export type PurchaseInput = {
@@ -366,6 +377,15 @@ export type PurchaseInput = {
   note?: string | null;
   /** Stock bought with this payment; may be empty for a payment alone. */
   lines: { productId: number; qty: number; purchasePrice?: number | null }[];
+  /** New pieces bought with this payment: each becomes a product with its own code. */
+  newItems?: {
+    categoryId: number;
+    code: string;
+    description?: string | null;
+    qty: number;
+    purchasePrice: number;
+    sellingPrice: number;
+  }[];
 };
 
 /** A purchase: money out in the cash book, and the pieces it bought into stock. */
@@ -376,8 +396,25 @@ export async function savePurchase(input: PurchaseInput): Promise<ActionResult> 
     for (const line of input.lines) {
       if (!Number.isInteger(line.qty) || line.qty <= 0) return fail("Quantities must be whole numbers.");
     }
+    const newItems = (input.newItems ?? []).map((item) => ({ ...item, code: item.code.trim().toUpperCase() }));
+    const seen = new Set<string>();
+    for (const item of newItems) {
+      if (!item.code) return fail("Give every new item a code, e.g. C022.");
+      if (seen.has(item.code)) return fail(`${item.code} is on this purchase twice.`);
+      seen.add(item.code);
+      if (!Number.isInteger(item.qty) || item.qty <= 0) return fail("Quantities must be whole numbers.");
+      if (!(item.purchasePrice >= 0) || !(item.sellingPrice >= 0)) return fail(`${item.code}: check the prices.`);
+    }
+    const person = clean(input.person);
     await prisma.$transaction(async (tx) => {
       let worked = 0;
+      for (const item of newItems) {
+        const clash = await tx.avProduct.findUnique({ where: { code: item.code } });
+        if (clash) throw new UserError(`${item.code} is already used.`);
+        const category = await tx.avCategory.findUnique({ where: { id: item.categoryId } });
+        if (!category) throw new UserError(`${item.code}: pick a category.`);
+        worked += item.purchasePrice * item.qty;
+      }
       for (const line of input.lines) {
         const product = await tx.avProduct.findUnique({ where: { id: line.productId } });
         if (!product) throw new UserError("A product on this purchase no longer exists.");
@@ -391,7 +428,7 @@ export async function savePurchase(input: PurchaseInput): Promise<ActionResult> 
           at,
           monthKey: istMonthKey(at),
           kind: "PURCHASE",
-          person: clean(input.person),
+          person,
           mode: input.mode ?? null,
           received: 0,
           sent: amount,
@@ -410,6 +447,22 @@ export async function savePurchase(input: PurchaseInput): Promise<ActionResult> 
           data: { productId: line.productId, qtyChange: line.qty, reason: "PURCHASE", at, ledgerEntryId: entry.id },
         });
       }
+      for (const item of newItems) {
+        await tx.avProduct.create({
+          data: {
+            code: item.code,
+            categoryId: item.categoryId,
+            description: clean(item.description),
+            purchasePrice: money(item.purchasePrice),
+            sellingPrice: money(item.sellingPrice),
+            source: person,
+            stockQty: item.qty,
+            moves: { create: { qtyChange: item.qty, reason: "PURCHASE", at, ledgerEntryId: entry.id } },
+          },
+        });
+      }
+      // A name typed on a purchase always lands in the "Bought from" list.
+      if (person) await tx.avSupplier.upsert({ where: { name: person }, update: {}, create: { name: person } });
     });
     revalidateAv();
     return { ok: true };

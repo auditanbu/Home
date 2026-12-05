@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import { AdminLoginButton } from "@/components/AdminLoginButton";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { avProductLabel, inr, type AvDashboardDTO, type AvProductDTO } from "@/lib/av/types";
+import { avProductLabel, inr, type AvCatalog, type AvDashboardDTO } from "@/lib/av/types";
 import { LedgerEntrySheet } from "./LedgerEntrySheet";
 import { PurchaseSheet } from "./PurchaseSheet";
 import { SaleSheet } from "./SaleSheet";
@@ -40,7 +40,8 @@ function Stat({ label, value, sub, tone }: { label: string; value: string; sub?:
   );
 }
 
-export function AvDashboard({ dashboard, products }: { dashboard: AvDashboardDTO; products: AvProductDTO[] }) {
+export function AvDashboard({ dashboard, catalog }: { dashboard: AvDashboardDTO; catalog: AvCatalog }) {
+  const { products } = catalog;
   const router = useRouter();
   const [open, setOpen] = useState<"sale" | "purchase" | "entry" | null>(null);
   const d = dashboard;
@@ -155,7 +156,7 @@ export function AvDashboard({ dashboard, products }: { dashboard: AvDashboardDTO
           }}
         />
       ) : null}
-      {open === "purchase" ? <PurchaseSheet products={products} onClose={() => setOpen(null)} /> : null}
+      {open === "purchase" ? <PurchaseSheet catalog={catalog} onClose={() => setOpen(null)} /> : null}
       {open === "entry" ? <LedgerEntrySheet entry={null} onClose={() => setOpen(null)} /> : null}
     </div>
   );
