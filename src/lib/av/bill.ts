@@ -2,7 +2,7 @@ import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 
 import { formatIsoDate } from "../dates";
-import { avProductLabel, inr, MODE_LABEL, UNIT_LABEL, type AvSaleDTO } from "./types";
+import { avProductLabel, inr, MODE_LABEL, UNIT_LABEL, type AvDueDTO, type AvSaleDTO } from "./types";
 
 export const SHOP_NAME = "AV Collections";
 export const SHOP_TAGLINE = "Fancy jewellery - earrings, chains, rings, bracelets";
@@ -132,10 +132,24 @@ export function billMessage(sale: AvSaleDTO): string {
   return lines.join("\n");
 }
 
-/** Indian 10-digit numbers get the 91 country code that wa.me needs. */
-export function whatsappLink(sale: AvSaleDTO): string {
-  const text = encodeURIComponent(billMessage(sale));
-  const digits = (sale.customerPhone ?? "").replace(/\D/g, "");
+/** A WhatsApp link with a message; Indian 10-digit numbers get the 91 country code that wa.me needs. */
+export function whatsappTo(customerPhone: string | null, message: string): string {
+  const text = encodeURIComponent(message);
+  const digits = (customerPhone ?? "").replace(/\D/g, "");
   const phone = digits.length === 10 ? `91${digits}` : digits.length > 10 ? digits : "";
   return phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`;
+}
+
+export function whatsappLink(sale: AvSaleDTO): string {
+  return whatsappTo(sale.customerPhone, billMessage(sale));
+}
+
+/** A polite reminder of every unpaid bill a customer has. */
+export function reminderMessage(due: AvDueDTO): string {
+  const greeting = due.name === "Walk-in customer" ? "Hi" : `Hi ${due.name}`;
+  const lines = [`*${SHOP_NAME}*`, `${greeting}, a gentle reminder of your pending payment:`, ""];
+  for (const bill of due.bills) lines.push(`Bill No ${bill.billNo} (${formatIsoDate(bill.soldAt)}): ${inr(bill.total)}`);
+  if (due.bills.length > 1) lines.push("", `*Total due: ${inr(due.total)}*`);
+  lines.push("", "You can pay by G Pay or cash. Thank you!");
+  return lines.join("\n");
 }

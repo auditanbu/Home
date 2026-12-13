@@ -136,11 +136,11 @@ export function AvDashboard({ dashboard, catalog }: { dashboard: AvDashboardDTO;
       </section>
 
       {d.pendingCount > 0 ? (
-        <Link href="/av/sales" className="ios-card flex items-center justify-between p-4 active:scale-[0.99]">
+        <Link href="/av/reports" className="ios-card flex items-center justify-between p-4 active:scale-[0.99]">
           <span>
             <span className="block text-[15px] font-semibold text-ios-orange">Payments pending</span>
             <span className="text-[13px] text-ios-label-2">
-              {d.pendingCount} bill{d.pendingCount === 1 ? "" : "s"} not paid yet
+              {d.pendingCount} bill{d.pendingCount === 1 ? "" : "s"} not paid yet · send reminders
             </span>
           </span>
           <span className="text-[20px] font-bold tabular-nums text-ios-orange">{inr(d.pendingTotal)}</span>

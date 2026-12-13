@@ -619,6 +619,13 @@ every server action re-checks the admin cookie.
   Statement opens on the month, and its Total view lists every month's
   opening, received, sent and closing with the all-time totals.
 - Products and statement lines open **read-only**; *Edit* shows the form.
+- **Reports** (`/av/reports`, all time): customer dues grouped by customer
+  with a WhatsApp reminder, profit by type and by item (from the bill items;
+  discounts taken off the total), slow-moving stock (on the shelf, no sale for
+  60 days) and a supplier summary (purchases + courier − returns).
+- **Excel** (`/av/export`, admin only) downloads everything as one workbook:
+  Statement, Month summary, Stock, Bills, Bill items, Customer dues,
+  Suppliers, Profit by type/item and Slow stock.
 - **Correct the stock** on a product records the difference as an ADJUST move,
   so a product's stock always equals the sum of its moves.
 - The bill PDF (`src/lib/av/bill.ts`) is A5 vector text; it prints "Rs." because

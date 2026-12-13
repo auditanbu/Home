@@ -10,7 +10,11 @@ import {
   type AvDashboardDTO,
   type AvLedgerRowDTO,
   type AvProductDTO,
+  type AvDueDTO,
+  type AvProfitRowDTO,
   type AvPurchaseDTO,
+  type AvReportsDTO,
+  type AvSupplierSummaryDTO,
   type AvCatalog,
   type AvSaleDTO,
   type AvStatementDTO,
@@ -290,5 +294,136 @@ export async function getAvPurchase(id: number): Promise<AvPurchaseDTO | null> {
     amount: money(row.kind === "PURCHASE" ? row.sent : row.received),
     lines: [...byProduct.values()],
     expenses: row.extras.map((extra) => ({ id: extra.id, label: extra.note ?? "Expense", amount: money(extra.sent) })),
+  };
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** A product with stock that has not sold for this long is "slow". */
+export const SLOW_AFTER_DAYS = 60;
+
+/** Customer dues, supplier totals, profit and slow stock — all time. */
+export async function getAvReports(now: Date = new Date()): Promise<AvReportsDTO> {
+  const [pending, ledger, stockByEntry, saleItems, discountSum, products, lastSales, firstMoves] = await Promise.all([
+    prisma.avSale.findMany({ where: { status: "PENDING" }, orderBy: { soldAt: "asc" } }),
+    prisma.avLedgerEntry.findMany({
+      where: { OR: [{ kind: { in: ["PURCHASE", "PURCHASE_RETURN"] } }, { parentId: { not: null } }] },
+      include: { parent: { select: { person: true } } },
+    }),
+    prisma.avStockMove.groupBy({ by: ["ledgerEntryId"], where: { ledgerEntryId: { not: null } }, _sum: { qtyChange: true } }),
+    prisma.avSaleItem.findMany({ include: { product: { include: productInclude } } }),
+    prisma.avSale.aggregate({ _sum: { discount: true } }),
+    prisma.avProduct.findMany({ where: { isActive: true, stockQty: { gt: 0 } }, include: productInclude, orderBy: PRODUCT_ORDER }),
+    prisma.avStockMove.groupBy({ by: ["productId"], where: { reason: "SALE" }, _max: { at: true } }),
+    prisma.avStockMove.groupBy({ by: ["productId"], where: { qtyChange: { gt: 0 } }, _min: { at: true } }),
+  ]);
+
+  // Customer dues: one row per customer (by phone, else by name).
+  const dues = new Map<string, AvDueDTO>();
+  for (const sale of pending) {
+    const phone = sale.customerPhone?.replace(/\D/g, "") || null;
+    const name = sale.customerName?.trim() || "Walk-in customer";
+    const key = phone ?? name.toLowerCase();
+    const due = dues.get(key) ?? { name, phone: sale.customerPhone, bills: [], total: 0, oldestDays: 0 };
+    due.bills.push({ id: sale.id, billNo: sale.billNo, soldAt: sale.soldAt.toISOString(), total: money(sale.total) });
+    due.total = money(due.total + Number(sale.total));
+    due.oldestDays = Math.max(due.oldestDays, Math.floor((now.getTime() - sale.soldAt.getTime()) / DAY_MS));
+    dues.set(key, due);
+  }
+  const dueList = [...dues.values()].sort((a, b) => b.total - a.total);
+
+  // Suppliers: purchases, returns and the courier saved with them.
+  const pieces = new Map(stockByEntry.map((row) => [row.ledgerEntryId as number, row._sum.qtyChange ?? 0]));
+  const suppliers = new Map<string, AvSupplierSummaryDTO>();
+  for (const line of ledger) {
+    const name = (line.parentId ? line.parent?.person : line.person)?.trim() || "Not named";
+    const s = suppliers.get(name) ?? {
+      name,
+      purchases: 0,
+      purchaseCount: 0,
+      returns: 0,
+      returnCount: 0,
+      charges: 0,
+      net: 0,
+      piecesIn: 0,
+      piecesOut: 0,
+      lastAt: line.at.toISOString(),
+    };
+    if (line.parentId) {
+      s.charges += Number(line.sent) - Number(line.received);
+    } else if (line.kind === "PURCHASE") {
+      s.purchases += Number(line.sent) - Number(line.received);
+      s.purchaseCount += 1;
+      s.piecesIn += pieces.get(line.id) ?? 0;
+    } else {
+      s.returns += Number(line.received) - Number(line.sent);
+      s.returnCount += 1;
+      s.piecesOut -= pieces.get(line.id) ?? 0;
+    }
+    if (line.at.toISOString() > s.lastAt) s.lastAt = line.at.toISOString();
+    suppliers.set(name, s);
+  }
+  const supplierList = [...suppliers.values()]
+    .map((s) => ({
+      ...s,
+      purchases: money(s.purchases),
+      returns: money(s.returns),
+      charges: money(s.charges),
+      net: money(s.purchases + s.charges - s.returns),
+    }))
+    .sort((a, b) => b.net - a.net);
+
+  // Profit on bills, by category and by product (before bill discounts).
+  const byCategory = new Map<string, AvProfitRowDTO>();
+  const byProduct = new Map<string, AvProfitRowDTO>();
+  for (const item of saleItems) {
+    const revenue = Number(item.unitPrice) * item.qty;
+    const cost = Number(item.purchasePrice) * item.qty;
+    const product = toProductDTO(item.product);
+    const add = (map: Map<string, AvProfitRowDTO>, key: string, label: string) => {
+      const row = map.get(key) ?? { key, label, qty: 0, revenue: 0, cost: 0, profit: 0 };
+      row.qty += item.qty;
+      row.revenue += revenue;
+      row.cost += cost;
+      row.profit += revenue - cost;
+      map.set(key, row);
+    };
+    add(byCategory, product.categoryName, product.categoryName);
+    add(byProduct, product.code, avProductLabel(product));
+  }
+  const tidy = (row: AvProfitRowDTO) => ({ ...row, revenue: money(row.revenue), cost: money(row.cost), profit: money(row.profit) });
+  const categoryRows = [...byCategory.values()].map(tidy).sort((a, b) => b.profit - a.profit);
+  const discounts = money(Number(discountSum._sum.discount ?? 0));
+
+  // Slow stock: on the shelf, but no sale for SLOW_AFTER_DAYS.
+  const lastSale = new Map(lastSales.map((row) => [row.productId, row._max.at]));
+  const cameIn = new Map(firstMoves.map((row) => [row.productId, row._min.at]));
+  const slow = products
+    .map((row) => {
+      const p = toProductDTO(row);
+      const sold = lastSale.get(p.id) ?? null;
+      const since = sold ?? cameIn.get(p.id) ?? row.createdAt;
+      return {
+        id: p.id,
+        code: p.code,
+        label: avProductLabel(p),
+        stockQty: p.stockQty,
+        valueAtCost: money(p.stockQty * p.purchasePrice),
+        lastSoldAt: sold ? sold.toISOString() : null,
+        idleDays: Math.floor((now.getTime() - since.getTime()) / DAY_MS),
+      };
+    })
+    .filter((item) => item.idleDays >= SLOW_AFTER_DAYS)
+    .sort((a, b) => b.idleDays - a.idleDays || b.valueAtCost - a.valueAtCost);
+
+  return {
+    dues: dueList,
+    duesTotal: money(dueList.reduce((sum, d) => sum + d.total, 0)),
+    suppliers: supplierList,
+    byCategory: categoryRows,
+    topProducts: [...byProduct.values()].map(tidy).sort((a, b) => b.profit - a.profit),
+    discounts,
+    totalProfit: money(categoryRows.reduce((sum, row) => sum + row.profit, 0) - discounts),
+    slow,
+    slowDays: SLOW_AFTER_DAYS,
   };
 }

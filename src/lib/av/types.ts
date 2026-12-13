@@ -232,3 +232,57 @@ export type AvPurchaseDTO = {
   lines: { productId: number; code: string; label: string; qty: number; cost: number }[];
   expenses: { id: number; label: string; amount: number }[];
 };
+
+/** A customer with bills not yet paid. */
+export type AvDueDTO = {
+  name: string;
+  phone: string | null;
+  bills: { id: number; billNo: number; soldAt: string; total: number }[];
+  total: number;
+  /** Days since the oldest unpaid bill. */
+  oldestDays: number;
+};
+
+/** Everything bought from (and sent back to) one supplier, all time. */
+export type AvSupplierSummaryDTO = {
+  name: string;
+  purchases: number;
+  purchaseCount: number;
+  returns: number;
+  returnCount: number;
+  /** Courier and travel saved with their purchases and returns. */
+  charges: number;
+  /** Purchases + charges − returns: what the supplier has cost in all. */
+  net: number;
+  piecesIn: number;
+  piecesOut: number;
+  lastAt: string;
+};
+
+export type AvProfitRowDTO = { key: string; label: string; qty: number; revenue: number; cost: number; profit: number };
+
+export type AvSlowItemDTO = {
+  id: number;
+  code: string;
+  label: string;
+  stockQty: number;
+  valueAtCost: number;
+  /** Last sale, or null if never sold. */
+  lastSoldAt: string | null;
+  /** Days since the last sale, or since it came into stock if never sold. */
+  idleDays: number;
+};
+
+export type AvReportsDTO = {
+  dues: AvDueDTO[];
+  duesTotal: number;
+  suppliers: AvSupplierSummaryDTO[];
+  byCategory: AvProfitRowDTO[];
+  /** Best sellers by profit. */
+  topProducts: AvProfitRowDTO[];
+  /** Bill discounts, taken off the item profit. */
+  discounts: number;
+  totalProfit: number;
+  slow: AvSlowItemDTO[];
+  slowDays: number;
+};
