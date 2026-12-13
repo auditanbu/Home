@@ -32,6 +32,8 @@ export function ProductSheet({
   onClose: () => void;
 }) {
   const isNew = product === null;
+  // A saved product opens read-only; Edit shows the form.
+  const [editing, setEditing] = useState(isNew);
   const [categoryList, setCategoryList] = useState(categories);
   const [categoryId, setCategoryId] = useState<number | null>(product?.categoryId ?? null);
   const [code, setCode] = useState(product?.code ?? "");
@@ -113,11 +115,98 @@ export function ProductSheet({
     });
   };
 
+  const historySection = (
+    <section>
+      <h3 className="pb-1.5 text-[13px] font-medium text-ios-label-2">History</h3>
+      {moves === null ? (
+        <p className="text-[13px] text-ios-label-3">Loading…</p>
+      ) : moves.length === 0 ? (
+        <p className="text-[13px] text-ios-label-3">No stock changes yet.</p>
+      ) : (
+        <ul className="divide-y divide-ios-separator rounded-ios ring-1 ring-inset ring-ios-separator">
+          {moves.map((move) => (
+            <li key={move.id} className="flex items-center gap-3 px-3 py-2 text-[14px]">
+              <span className="w-24 flex-none text-ios-label-2">{formatIsoDate(move.at)}</span>
+              <span className="min-w-0 flex-1 truncate">
+                {move.saleId ? (
+                  <Link href={`/av/sales/${move.saleId}`} className="text-ios-blue">
+                    Bill #{move.billNo}
+                  </Link>
+                ) : (
+                  REASON_LABEL[move.reason]
+                )}
+                {move.note && !move.saleId ? <span className="text-ios-label-3"> · {move.note}</span> : null}
+              </span>
+              <span className={`flex-none font-semibold tabular-nums ${move.qtyChange < 0 ? "text-ios-red" : "text-ios-green"}`}>
+                {move.qtyChange > 0 ? "+" : ""}
+                {move.qtyChange}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+
+  const hiddenNotice =
+    product && !product.isActive ? (
+      <div className="flex items-center justify-between rounded-ios bg-ios-surface-2 p-3 text-[14px] ring-1 ring-inset ring-ios-separator">
+        <span className="text-ios-label-2">Hidden from the stock list.</span>
+        <button type="button" onClick={() => run(() => restoreProduct(product.id), onClose)} className="font-medium text-ios-blue">
+          Show again
+        </button>
+      </div>
+    ) : null;
+
+  if (product && !editing) {
+    const viewMargin = marginPercent(product.purchasePrice, product.sellingPrice);
+    const row = (label: string, value: React.ReactNode) => (
+      <div className="flex items-baseline justify-between gap-4 px-3.5 py-2.5">
+        <span className="flex-none text-[14px] text-ios-label-2">{label}</span>
+        <span className="min-w-0 text-right text-[15px] font-medium">{value}</span>
+      </div>
+    );
+    return (
+      <Sheet
+        open
+        onClose={onClose}
+        title={product.code}
+        subtitle={`${product.categoryName} · ${product.stockQty} in stock`}
+        footer={
+          <div className="space-y-2">
+            <ErrorText error={error} />
+            <button type="button" onClick={() => setEditing(true)} className={PRIMARY_BUTTON}>
+              Edit
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-5 pb-3">
+          {hiddenNotice}
+          <div className="divide-y divide-ios-separator rounded-ios bg-ios-surface-2 ring-1 ring-inset ring-ios-separator">
+            {row("Category", product.categoryName)}
+            {row("Code", product.code)}
+            {product.description ? row("Description", product.description) : null}
+            {row("Sold as", product.unit === "PIECE" ? "Piece (No)" : UNIT_LABEL[product.unit])}
+            {row("Purchase price", inr(product.purchasePrice))}
+            {row("Selling price", `${inr(product.sellingPrice)}${viewMargin !== null ? ` · ${viewMargin}% margin` : ""}`)}
+            {product.source ? row("Bought from", product.source) : null}
+            {row("In stock", product.stockQty)}
+          </div>
+          <p className="text-[13px] text-ios-label-3">
+            Stock value: {inr(product.stockQty * product.purchasePrice)} at cost, {inr(product.stockQty * product.sellingPrice)} at selling price.
+          </p>
+          {historySection}
+        </div>
+      </Sheet>
+    );
+  }
+
   return (
     <Sheet
       open
       onClose={onClose}
-      title={isNew ? "New product" : `${product.code}`}
+      title={isNew ? "New product" : `Edit ${product.code}`}
       subtitle={isNew ? "Add it to the stock list" : `${product.categoryName} · ${product.stockQty} in stock`}
       footer={
         <div className="space-y-2">
@@ -125,18 +214,16 @@ export function ProductSheet({
           <button type="button" disabled={pending} onClick={save} className={PRIMARY_BUTTON}>
             {pending ? "Saving…" : isNew ? "Add product" : "Save changes"}
           </button>
+          {isNew ? null : (
+            <button type="button" disabled={pending} onClick={() => setEditing(false)} className="h-10 w-full text-[15px] font-medium text-ios-blue">
+              Cancel
+            </button>
+          )}
         </div>
       }
     >
       <div className="space-y-5 pb-3">
-        {product && !product.isActive ? (
-          <div className="flex items-center justify-between rounded-ios bg-ios-surface-2 p-3 text-[14px] ring-1 ring-inset ring-ios-separator">
-            <span className="text-ios-label-2">Hidden from the stock list.</span>
-            <button type="button" onClick={() => run(() => restoreProduct(product.id), onClose)} className="font-medium text-ios-blue">
-              Show again
-            </button>
-          </div>
-        ) : null}
+        {hiddenNotice}
 
         <Field label="Category">
           <div className="flex flex-wrap gap-2">
@@ -236,41 +323,6 @@ export function ProductSheet({
                 Update stock to {counted || "…"}
               </button>
             </section>
-
-            <section>
-              <h3 className="pb-1.5 text-[13px] font-medium text-ios-label-2">History</h3>
-              {moves === null ? (
-                <p className="text-[13px] text-ios-label-3">Loading…</p>
-              ) : moves.length === 0 ? (
-                <p className="text-[13px] text-ios-label-3">No stock changes yet.</p>
-              ) : (
-                <ul className="divide-y divide-ios-separator rounded-ios ring-1 ring-inset ring-ios-separator">
-                  {moves.map((move) => (
-                    <li key={move.id} className="flex items-center gap-3 px-3 py-2 text-[14px]">
-                      <span className="w-24 flex-none text-ios-label-2">{formatIsoDate(move.at)}</span>
-                      <span className="min-w-0 flex-1 truncate">
-                        {move.saleId ? (
-                          <Link href={`/av/sales/${move.saleId}`} className="text-ios-blue">
-                            Bill #{move.billNo}
-                          </Link>
-                        ) : (
-                          REASON_LABEL[move.reason]
-                        )}
-                        {move.note && !move.saleId ? <span className="text-ios-label-3"> · {move.note}</span> : null}
-                      </span>
-                      <span className={`flex-none font-semibold tabular-nums ${move.qtyChange < 0 ? "text-ios-red" : "text-ios-green"}`}>
-                        {move.qtyChange > 0 ? "+" : ""}
-                        {move.qtyChange}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            <p className="text-[13px] text-ios-label-3">
-              Stock value: {inr(product.stockQty * product.purchasePrice)} at cost, {inr(product.stockQty * product.sellingPrice)} at selling price.
-            </p>
 
             {product.isActive ? (
               <button

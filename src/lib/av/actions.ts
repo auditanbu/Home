@@ -5,8 +5,8 @@ import { revalidatePath } from "next/cache";
 import { isAdminSession } from "../admin";
 import { prisma } from "../prisma";
 import type { Prisma } from "@/generated/prisma/client";
-import { toProductDTO } from "./queries";
-import type { AvLedgerKind, AvMoveDTO, AvPayMode, AvProductDTO, AvSaleStatus, AvUnit } from "./types";
+import { getAvPurchase, toProductDTO } from "./queries";
+import type { AvLedgerKind, AvMoveDTO, AvPayMode, AvProductDTO, AvPurchaseDTO, AvSaleStatus, AvUnit } from "./types";
 
 export type ActionResult<T = undefined> =
   | ({ ok: true } & (T extends undefined ? object : { data: T }))
@@ -369,15 +369,19 @@ export async function addSupplier(name: string): Promise<ActionResult<{ id: numb
 // ---------------------------------------------------------------- cash book
 
 export type PurchaseInput = {
+  /** Set to edit a saved purchase or return; its stock and expenses are rewritten. */
+  id?: number | null;
+  /** A purchase brings stock in and pays for it; a return sends stock back and takes the refund. */
+  kind?: "PURCHASE" | "PURCHASE_RETURN";
   at: string;
   person?: string | null;
   mode?: AvPayMode | null;
-  /** What was paid. Defaults to the lines' quantity times their cost. */
+  /** What was paid (or refunded). Defaults to the lines' quantity times their cost. */
   amount?: number | null;
   note?: string | null;
-  /** Stock bought with this payment; may be empty for a payment alone. */
+  /** Stock bought (or sent back) with this payment. */
   lines: { productId: number; qty: number; purchasePrice?: number | null }[];
-  /** New pieces bought with this payment: each becomes a product with its own code. */
+  /** New pieces bought with this payment: each becomes a product with its own code. Purchases only. */
   newItems?: {
     categoryId: number;
     code: string;
@@ -388,19 +392,61 @@ export type PurchaseInput = {
     /** How it is counted and sold: No (piece), Set or Pocket. Defaults to piece. */
     unit?: AvUnit;
   }[];
-  /** Courier, travel and the like: each is written to the cash book as its own "Others" line. */
+  /** Courier, travel and the like: each is its own "Others" line in the cash book, tied to this one. */
   expenses?: { label: string; amount: number }[];
 };
 
-/** A purchase: money out in the cash book, and the pieces it bought into stock. */
-export async function savePurchase(input: PurchaseInput): Promise<ActionResult> {
+/**
+ * Removes products that only ever existed because of a purchase line now
+ * gone: made together with that line (a "new item" on the purchase), with
+ * no other stock moves, never on a bill and nothing on the shelf. A product
+ * added by hand and only restocked by the purchase is kept.
+ */
+async function dropOrphanProducts(tx: Tx, candidates: { productId: number; moveCreatedAt: Date }[]) {
+  for (const { productId, moveCreatedAt } of candidates) {
+    const product = await tx.avProduct.findUnique({
+      where: { id: productId },
+      include: { _count: { select: { moves: true, saleItems: true } } },
+    });
+    if (!product || product.stockQty !== 0 || product._count.moves > 0 || product._count.saleItems > 0) continue;
+    const madeWithLine = Math.abs(product.createdAt.getTime() - moveCreatedAt.getTime()) < 10_000;
+    if (madeWithLine) await tx.avProduct.delete({ where: { id: productId } });
+  }
+}
+
+/** Earliest createdAt of an entry's moves, per product. */
+function firstMoveTimes(moves: { productId: number; createdAt: Date }[]): Map<number, Date> {
+  const times = new Map<number, Date>();
+  for (const move of moves) {
+    const known = times.get(move.productId);
+    if (!known || move.createdAt < known) times.set(move.productId, move.createdAt);
+  }
+  return times;
+}
+
+/**
+ * A purchase — money out, pieces into stock — or a purchase return — pieces
+ * back to the supplier, the refund in. Editing one works out, per product,
+ * the difference from what was saved before and moves only that, so a piece
+ * already sold cannot be "un-bought" without saying so.
+ */
+export async function savePurchase(input: PurchaseInput): Promise<ActionResult<{ id: number | null }>> {
   return guarded(async () => {
+    const kind = input.kind ?? "PURCHASE";
+    const isReturn = kind === "PURCHASE_RETURN";
     const at = parseDate(input.at);
     if (!at) return fail("Pick a date.");
+    const lines = new Map<number, { qty: number; cost: number | null }>();
     for (const line of input.lines) {
       if (!Number.isInteger(line.qty) || line.qty <= 0) return fail("Quantities must be whole numbers.");
+      if (line.purchasePrice != null && !(line.purchasePrice >= 0)) return fail("Check the prices.");
+      const existing = lines.get(line.productId);
+      lines.set(line.productId, {
+        qty: (existing?.qty ?? 0) + line.qty,
+        cost: line.purchasePrice != null ? money(line.purchasePrice) : (existing?.cost ?? null),
+      });
     }
-    const newItems = (input.newItems ?? []).map((item) => ({ ...item, code: item.code.trim().toUpperCase() }));
+    const newItems = isReturn ? [] : (input.newItems ?? []).map((item) => ({ ...item, code: item.code.trim().toUpperCase() }));
     const seen = new Set<string>();
     for (const item of newItems) {
       if (!item.code) return fail("Give every new item a code, e.g. C022.");
@@ -413,12 +459,29 @@ export async function savePurchase(input: PurchaseInput): Promise<ActionResult> 
     for (const expense of expenses) {
       if (!(expense.amount > 0)) return fail(`${expense.label}: enter the amount.`);
     }
-    const hasStock = newItems.length > 0 || input.lines.length > 0;
+    const hasStock = newItems.length > 0 || lines.size > 0;
+    if (isReturn && !hasStock) return fail("Pick the items being sent back.");
+    if (input.id && !hasStock) return fail("Keep at least one item — or delete the whole entry.");
     if (!hasStock && expenses.length === 0) return fail("Add an item or an expense.");
     const person = clean(input.person);
     const mode = input.mode ?? null;
     const monthKey = istMonthKey(at);
-    await prisma.$transaction(async (tx) => {
+    const sign = isReturn ? -1 : 1;
+    const reason = isReturn ? ("RETURN" as const) : ("PURCHASE" as const);
+
+    const id = await prisma.$transaction(async (tx) => {
+      // What this entry moved before, per product (empty for a new one).
+      const before = new Map<number, number>();
+      let movedAt = new Map<number, Date>();
+      let entryId: number | null = input.id ?? null;
+      if (entryId) {
+        const existing = await tx.avLedgerEntry.findUnique({ where: { id: entryId }, include: { moves: true } });
+        if (!existing) throw new UserError("That entry no longer exists.");
+        if (existing.kind !== kind || existing.saleId) throw new UserError("That entry is not a " + (isReturn ? "return." : "purchase."));
+        for (const move of existing.moves) before.set(move.productId, (before.get(move.productId) ?? 0) + move.qtyChange);
+        movedAt = firstMoveTimes(existing.moves);
+      }
+
       let worked = 0;
       for (const item of newItems) {
         const clash = await tx.avProduct.findUnique({ where: { code: item.code } });
@@ -427,56 +490,117 @@ export async function savePurchase(input: PurchaseInput): Promise<ActionResult> 
         if (!category) throw new UserError(`${item.code}: pick a category.`);
         worked += item.purchasePrice * item.qty;
       }
-      for (const line of input.lines) {
-        const product = await tx.avProduct.findUnique({ where: { id: line.productId } });
-        if (!product) throw new UserError("A product on this purchase no longer exists.");
-        const cost = line.purchasePrice ?? Number(product.purchasePrice);
+      const costs = new Map<number, number>();
+      for (const [productId, line] of lines) {
+        const product = await tx.avProduct.findUnique({ where: { id: productId } });
+        if (!product) throw new UserError("A product on this entry no longer exists.");
+        const cost = line.cost ?? Number(product.purchasePrice);
+        costs.set(productId, cost);
         worked += cost * line.qty;
       }
+
       // A name typed on a purchase always lands in the "Bought from" list.
       if (person) await tx.avSupplier.upsert({ where: { name: person }, update: {}, create: { name: person } });
-      if (hasStock) {
-        const amount = money(input.amount ?? worked);
-        if (!(amount > 0)) throw new UserError("Enter the purchase price.");
-        const entry = await tx.avLedgerEntry.create({
-          data: { at, monthKey, kind: "PURCHASE", person, mode, received: 0, sent: amount, note: clean(input.note) },
-        });
-        for (const line of input.lines) {
-          await tx.avProduct.update({
-            where: { id: line.productId },
-            data: {
-              stockQty: { increment: line.qty },
-              ...(line.purchasePrice != null && line.purchasePrice >= 0 ? { purchasePrice: money(line.purchasePrice) } : {}),
-            },
-          });
-          await tx.avStockMove.create({
-            data: { productId: line.productId, qtyChange: line.qty, reason: "PURCHASE", at, ledgerEntryId: entry.id },
+
+      if (!hasStock) {
+        // Expenses alone (no items): plain "Others" lines, as before.
+        for (const expense of expenses) {
+          await tx.avLedgerEntry.create({
+            data: { at, monthKey, kind: "OTHER", person, mode, received: 0, sent: expense.amount, note: expense.label },
           });
         }
-        for (const item of newItems) {
-          await tx.avProduct.create({
-            data: {
-              code: item.code,
-              categoryId: item.categoryId,
-              description: clean(item.description),
-              purchasePrice: money(item.purchasePrice),
-              sellingPrice: money(item.sellingPrice),
-              unit: item.unit ?? "PIECE",
-              source: person,
-              stockQty: item.qty,
-              moves: { create: { qtyChange: item.qty, reason: "PURCHASE", at, ledgerEntryId: entry.id } },
-            },
-          });
+        return null;
+      }
+
+      const amount = money(input.amount ?? worked);
+      if (!(amount > 0)) throw new UserError(isReturn ? "Enter the refund amount." : "Enter the purchase price.");
+      const entryData = {
+        at,
+        monthKey,
+        kind,
+        person,
+        mode,
+        received: isReturn ? amount : 0,
+        sent: isReturn ? 0 : amount,
+        note: clean(input.note),
+      };
+      if (entryId) {
+        await tx.avLedgerEntry.update({ where: { id: entryId }, data: entryData });
+      } else {
+        entryId = (await tx.avLedgerEntry.create({ data: entryData })).id;
+      }
+
+      // Stock: move each product by the difference from what was saved before.
+      const productIds = new Set([...before.keys(), ...lines.keys()]);
+      for (const productId of productIds) {
+        const wanted = sign * (lines.get(productId)?.qty ?? 0);
+        const delta = wanted - (before.get(productId) ?? 0);
+        if (delta < 0) {
+          try {
+            await takeStock(tx, productId, -delta);
+          } catch (error) {
+            if (error instanceof UserError && !isReturn) {
+              throw new UserError(`${error.message.replace(/\.$/, "")} — some were already sold, so the purchase cannot drop below that.`);
+            }
+            throw error;
+          }
+        } else if (delta > 0) {
+          await tx.avProduct.update({ where: { id: productId }, data: { stockQty: { increment: delta } } });
         }
       }
+      await tx.avStockMove.deleteMany({ where: { ledgerEntryId: entryId } });
+      for (const [productId, line] of lines) {
+        const cost = costs.get(productId) as number;
+        await tx.avStockMove.create({
+          // Keeps the line's first-saved time, which ties a new item to the purchase that made it.
+          data: { productId, qtyChange: sign * line.qty, reason, at, ledgerEntryId: entryId, unitCost: cost, createdAt: movedAt.get(productId) },
+        });
+        // A purchase sets the product's purchase price; a return leaves it.
+        if (!isReturn && line.cost != null) {
+          await tx.avProduct.update({ where: { id: productId }, data: { purchasePrice: line.cost } });
+        }
+      }
+      for (const item of newItems) {
+        await tx.avProduct.create({
+          data: {
+            code: item.code,
+            categoryId: item.categoryId,
+            description: clean(item.description),
+            purchasePrice: money(item.purchasePrice),
+            sellingPrice: money(item.sellingPrice),
+            unit: item.unit ?? "PIECE",
+            source: person,
+            stockQty: item.qty,
+            moves: {
+              create: { qtyChange: item.qty, reason, at, ledgerEntryId: entryId, unitCost: money(item.purchasePrice) },
+            },
+          },
+        });
+      }
+      // Pieces dropped from an edited purchase that it alone had created go with it.
+      await dropOrphanProducts(
+        tx,
+        [...movedAt].filter(([productId]) => !lines.has(productId)).map(([productId, moveCreatedAt]) => ({ productId, moveCreatedAt })),
+      );
+
+      await tx.avLedgerEntry.deleteMany({ where: { parentId: entryId } });
       for (const expense of expenses) {
         await tx.avLedgerEntry.create({
-          data: { at, monthKey, kind: "OTHER", person, mode, received: 0, sent: expense.amount, note: expense.label },
+          data: { at, monthKey, kind: "OTHER", person, mode, received: 0, sent: expense.amount, note: expense.label, parentId: entryId },
         });
       }
+      return entryId;
     });
     revalidateAv();
-    return { ok: true };
+    return { ok: true, data: { id } };
+  });
+}
+
+/** A saved purchase or return with its items, for the statement's read-only view. */
+export async function getPurchase(id: number): Promise<ActionResult<{ purchase: AvPurchaseDTO }>> {
+  return guarded(async () => {
+    const purchase = await getAvPurchase(id);
+    return purchase ? { ok: true, data: { purchase } } : fail("That entry no longer exists.");
   });
 }
 
@@ -496,9 +620,9 @@ export async function saveLedgerEntry(input: LedgerInput): Promise<ActionResult>
   return guarded(async () => {
     const at = parseDate(input.at);
     if (!at) return fail("Pick a date.");
+    if (input.kind === "PURCHASE_RETURN" && !input.id) return fail("Use Purchase return to send stock back.");
     const received = money(Math.max(0, input.received ?? 0));
     const sent = money(Math.max(0, input.sent ?? 0));
-    if (received === 0 && sent === 0) return fail("Enter an amount received or sent.");
     const data = {
       at,
       monthKey: istMonthKey(at),
@@ -510,9 +634,14 @@ export async function saveLedgerEntry(input: LedgerInput): Promise<ActionResult>
       note: clean(input.note),
     };
     if (input.id) {
-      const existing = await prisma.avLedgerEntry.findUnique({ where: { id: input.id } });
+      const existing = await prisma.avLedgerEntry.findUnique({
+        where: { id: input.id },
+        include: { _count: { select: { moves: true, extras: true } } },
+      });
       if (!existing) return fail("That line no longer exists.");
       if (existing.saleId) return fail("This line belongs to a bill — edit the bill instead.");
+      if (existing.parentId) return fail("This charge was saved with a purchase — edit the purchase instead.");
+      if (existing._count.moves > 0 || existing._count.extras > 0) return fail("This entry has items — edit it from the purchase screen.");
       await prisma.avLedgerEntry.update({ where: { id: input.id }, data });
     } else {
       await prisma.avLedgerEntry.create({ data });
@@ -522,7 +651,11 @@ export async function saveLedgerEntry(input: LedgerInput): Promise<ActionResult>
   });
 }
 
-/** Removes a cash-book line; a purchase's stock goes back out with it. */
+/**
+ * Removes a cash-book line. A purchase's stock goes back out with it (and a
+ * return's comes back in), its courier/travel lines go too, and a product
+ * that only existed because of it is removed.
+ */
 export async function deleteLedgerEntry(id: number): Promise<ActionResult> {
   return guarded(async () => {
     await prisma.$transaction(async (tx) => {
@@ -530,10 +663,26 @@ export async function deleteLedgerEntry(id: number): Promise<ActionResult> {
       if (!entry) return;
       if (entry.saleId) throw new UserError("This line belongs to a bill — delete the bill instead.");
       for (const move of entry.moves) {
-        if (move.qtyChange > 0) await takeStock(tx, move.productId, move.qtyChange);
+        if (move.qtyChange > 0) {
+          try {
+            await takeStock(tx, move.productId, move.qtyChange);
+          } catch (error) {
+            if (error instanceof UserError) {
+              throw new UserError(`${error.message.replace(/\.$/, "")} — some were already sold, so this purchase cannot be deleted.`);
+            }
+            throw error;
+          }
+        } else if (move.qtyChange < 0) {
+          await tx.avProduct.update({ where: { id: move.productId }, data: { stockQty: { increment: -move.qtyChange } } });
+        }
       }
       await tx.avStockMove.deleteMany({ where: { ledgerEntryId: id } });
+      await tx.avLedgerEntry.deleteMany({ where: { parentId: id } });
       await tx.avLedgerEntry.delete({ where: { id } });
+      await dropOrphanProducts(
+        tx,
+        [...firstMoveTimes(entry.moves)].map(([productId, moveCreatedAt]) => ({ productId, moveCreatedAt })),
+      );
     });
     revalidateAv();
     return { ok: true };

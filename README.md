@@ -608,6 +608,24 @@ every server action re-checks the admin cookie.
   bill writes its own Received line in the statement. A *pending* bill has no
   line until it is marked paid. Editing or deleting a bill puts its stock back.
 - **Purchase** writes a Sent line and adds stock to the picked products.
+  Courier/travel lines saved with it are tied to it (`AvLedgerEntry.parentId`),
+  and each stock line keeps its price (`AvStockMove.unitCost`), so a saved
+  purchase reopens on the purchase screen (`/av/purchase?id=…`) and can be
+  edited or deleted as a whole: stock moves by the difference only.
+- **Purchase return** (`/av/purchase?type=return`) sends pieces back to the
+  supplier: stock goes out (`RETURN` moves), the refund is a Received line
+  (`PURCHASE_RETURN`), and courier charges are their own Sent lines.
+- Home shows **all-time totals** by default, with a Month view. The
+  Statement opens on the month, and its Total view lists every month's
+  opening, received, sent and closing with the all-time totals.
+- Products and statement lines open **read-only**; *Edit* shows the form.
+- **Reports** (`/av/reports`, all time): customer dues grouped by customer
+  with a WhatsApp reminder, profit by type and by item (from the bill items;
+  discounts taken off the total), slow-moving stock (on the shelf, no sale for
+  60 days) and a supplier summary (purchases + courier − returns).
+- **Excel** (`/av/export`, admin only) downloads everything as one workbook:
+  Statement, Month summary, Stock, Bills, Bill items, Customer dues,
+  Suppliers, Profit by type/item and Slow stock.
 - **Correct the stock** on a product records the difference as an ADJUST move,
   so a product's stock always equals the sum of its moves.
 - The bill PDF (`src/lib/av/bill.ts`) is A5 vector text; it prints "Rs." because

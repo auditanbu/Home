@@ -146,6 +146,18 @@ const AV_STATEMENT_TAB: Tab = {
   ),
 };
 
+const AV_REPORTS_TAB: Tab = {
+  href: "/av/reports",
+  label: "Reports",
+  icon: (active) => (
+    <svg viewBox="0 0 24 24" className="h-6 w-6" aria-hidden {...strokeProps}>
+      <rect x="4" y="12" width="4" height="8" rx="1" fill={active ? "currentColor" : "none"} />
+      <rect x="10" y="7" width="4" height="13" rx="1" fill={active ? "currentColor" : "none"} />
+      <rect x="16" y="3.5" width="4" height="16.5" rx="1" fill={active ? "currentColor" : "none"} />
+    </svg>
+  ),
+};
+
 function isActive(pathname: string, href: string) {
   if (href === "/") return pathname === "/";
   if (href === "/av") return pathname === "/av";
@@ -169,7 +181,7 @@ export function AppNav() {
   const tabs: Tab[] = inGrocery
     ? [HOME_TAB, GROCERY_TAB, MASTER_TAB, HISTORY_TAB]
     : inAv
-      ? [AV_HOME_TAB, AV_SALES_TAB, AV_STOCK_TAB, AV_STATEMENT_TAB]
+      ? [AV_HOME_TAB, AV_SALES_TAB, AV_STOCK_TAB, AV_STATEMENT_TAB, AV_REPORTS_TAB]
       : [HOME_TAB, GROCERY_TAB, EXPENSES_TAB, PETROL_TAB, FAMILY_TAB];
 
   return (
