@@ -4,14 +4,18 @@ import { prisma } from "../prisma";
 import { monthKeyOf, shiftMonthKey } from "../dates";
 import type { Prisma } from "@/generated/prisma/client";
 import {
+  avProductLabel,
   LOW_STOCK_AT,
   type AvCategoryDTO,
   type AvDashboardDTO,
   type AvLedgerRowDTO,
   type AvProductDTO,
+  type AvPurchaseDTO,
   type AvCatalog,
   type AvSaleDTO,
   type AvStatementDTO,
+  type AvStatementMonthDTO,
+  type AvStatementSummaryDTO,
 } from "./types";
 
 const money = (value: Prisma.Decimal | number) => Math.round(Number(value) * 100) / 100;
@@ -127,7 +131,7 @@ export async function getAvStatement(monthKey: string): Promise<AvStatementDTO> 
     balanceBefore(start),
     prisma.avLedgerEntry.findMany({
       where: { at: { gte: start, lt: end } },
-      include: { sale: { select: { billNo: true } }, _count: { select: { moves: true } } },
+      include: { sale: { select: { billNo: true } }, _count: { select: { moves: true, extras: true } } },
       orderBy: [{ at: "asc" }, { id: "asc" }],
     }),
   ]);
@@ -152,6 +156,8 @@ export async function getAvStatement(monthKey: string): Promise<AvStatementDTO> 
       saleId: row.saleId,
       billNo: row.sale?.billNo ?? null,
       stockLines: row._count.moves,
+      extraLines: row._count.extras,
+      parentId: row.parentId,
       balance,
     };
   });
@@ -165,12 +171,18 @@ export async function getAvStatement(monthKey: string): Promise<AvStatementDTO> 
   };
 }
 
-export async function getAvDashboard(monthKey: string = monthKeyOf()): Promise<AvDashboardDTO> {
-  const start = monthStartIst(monthKey);
-  const end = monthStartIst(shiftMonthKey(monthKey, 1));
+/** Figures for one month, or for all time when `monthKey` is null. */
+export async function getAvDashboard(monthKey: string | null = monthKeyOf()): Promise<AvDashboardDTO> {
+  const ledgerWhere: Prisma.AvLedgerEntryWhereInput = monthKey
+    ? { at: { gte: monthStartIst(monthKey), lt: monthStartIst(shiftMonthKey(monthKey, 1)) } }
+    : {};
   const [ledger, sales, pending, products, balance] = await Promise.all([
-    prisma.avLedgerEntry.findMany({ where: { at: { gte: start, lt: end } } }),
-    prisma.avSale.findMany({ where: { monthKey }, include: saleInclude, orderBy: [{ soldAt: "desc" }, { billNo: "desc" }] }),
+    prisma.avLedgerEntry.findMany({ where: ledgerWhere }),
+    prisma.avSale.findMany({
+      where: monthKey ? { monthKey } : {},
+      include: saleInclude,
+      orderBy: [{ soldAt: "desc" }, { billNo: "desc" }],
+    }),
     prisma.avSale.aggregate({ where: { status: "PENDING" }, _sum: { total: true }, _count: true }),
     prisma.avProduct.findMany({ where: { isActive: true }, include: productInclude, orderBy: PRODUCT_ORDER }),
     balanceBefore(),
@@ -180,12 +192,16 @@ export async function getAvDashboard(monthKey: string = monthKeyOf()): Promise<A
   let cashIn = 0;
   let gpayIn = 0;
   let purchasesSent = 0;
+  let returnsReceived = 0;
   for (const line of ledger) {
     const received = Number(line.received);
-    if (line.kind === "SALE") salesReceived += received;
-    if (line.mode === "CASH") cashIn += received;
-    if (line.mode === "GPAY") gpayIn += received;
-    if (line.kind === "PURCHASE") purchasesSent += Number(line.sent);
+    if (line.kind === "SALE") {
+      salesReceived += received;
+      if (line.mode === "CASH") cashIn += received;
+      if (line.mode === "GPAY") gpayIn += received;
+    }
+    if (line.kind === "PURCHASE") purchasesSent += Number(line.sent) - received;
+    if (line.kind === "PURCHASE_RETURN") returnsReceived += received - Number(line.sent);
   }
   const saleDtos = sales.map(toSaleDTO);
   const productDtos = products.map(toProductDTO);
@@ -197,7 +213,8 @@ export async function getAvDashboard(monthKey: string = monthKeyOf()): Promise<A
     profit: money(saleDtos.reduce((sum, sale) => sum + sale.profit, 0)),
     cashIn: money(cashIn),
     gpayIn: money(gpayIn),
-    purchasesSent: money(purchasesSent),
+    purchasesSent: money(purchasesSent - returnsReceived),
+    returnsReceived: money(returnsReceived),
     pendingTotal: money(Number(pending._sum.total ?? 0)),
     pendingCount: pending._count,
     balance,
@@ -213,4 +230,65 @@ export async function getAvDashboard(monthKey: string = monthKeyOf()): Promise<A
 export async function getAvPendingSales(): Promise<AvSaleDTO[]> {
   const rows = await prisma.avSale.findMany({ where: { status: "PENDING" }, include: saleInclude, orderBy: { soldAt: "asc" } });
   return rows.map(toSaleDTO);
+}
+
+/**
+ * The cash book month by month from its first line, each month's opening
+ * being the closing of the one before, with all-time totals.
+ */
+export async function getAvStatementSummary(): Promise<AvStatementSummaryDTO> {
+  const groups = await prisma.avLedgerEntry.groupBy({
+    by: ["monthKey"],
+    _sum: { received: true, sent: true },
+    _count: true,
+    orderBy: { monthKey: "asc" },
+  });
+  let balance = 0;
+  let totalReceived = 0;
+  let totalSent = 0;
+  const months: AvStatementMonthDTO[] = groups.map((group) => {
+    const received = money(group._sum.received ?? 0);
+    const sent = money(group._sum.sent ?? 0);
+    const opening = balance;
+    balance = money(balance + received - sent);
+    totalReceived += received;
+    totalSent += sent;
+    return { monthKey: group.monthKey, opening, received, sent, closing: balance, lines: group._count };
+  });
+  return { months, opening: 0, totalReceived: money(totalReceived), totalSent: money(totalSent), closing: balance };
+}
+
+/** A saved purchase or purchase return, to open it again in the purchase form. */
+export async function getAvPurchase(id: number): Promise<AvPurchaseDTO | null> {
+  const row = await prisma.avLedgerEntry.findUnique({
+    where: { id },
+    include: {
+      moves: { include: { product: { include: productInclude } }, orderBy: { id: "asc" } },
+      extras: { orderBy: { id: "asc" } },
+    },
+  });
+  if (!row || (row.kind !== "PURCHASE" && row.kind !== "PURCHASE_RETURN") || row.saleId) return null;
+  const byProduct = new Map<number, AvPurchaseDTO["lines"][number]>();
+  for (const move of row.moves) {
+    const line = byProduct.get(move.productId) ?? {
+      productId: move.productId,
+      code: move.product.code,
+      label: avProductLabel(toProductDTO(move.product)),
+      qty: 0,
+      cost: money(move.unitCost ?? move.product.purchasePrice),
+    };
+    line.qty += Math.abs(move.qtyChange);
+    byProduct.set(move.productId, line);
+  }
+  return {
+    id: row.id,
+    kind: row.kind,
+    at: row.at.toISOString(),
+    person: row.person,
+    mode: row.mode,
+    note: row.note,
+    amount: money(row.kind === "PURCHASE" ? row.sent : row.received),
+    lines: [...byProduct.values()],
+    expenses: row.extras.map((extra) => ({ id: extra.id, label: extra.note ?? "Expense", amount: money(extra.sent) })),
+  };
 }

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 
-import { addCategory, addSupplier, savePurchase } from "@/lib/av/actions";
+import { addCategory, addSupplier, deleteLedgerEntry, savePurchase } from "@/lib/av/actions";
 import {
   AV_MODES,
   AV_UNITS,
@@ -17,11 +17,24 @@ import {
   type AvCatalog,
   type AvCategoryDTO,
   type AvPayMode,
+  type AvPurchaseDTO,
   type AvUnit,
   UNIT_LABEL,
 } from "@/lib/av/types";
 import { AvHeader } from "./AvDashboard";
-import { Chip, dateInputToIso, ErrorText, Field, INPUT_CLASS, parseAmount, PRIMARY_BUTTON, QtyStepper, SearchIcon, todayIst } from "./ui";
+import {
+  Chip,
+  dateInputToIso,
+  ErrorText,
+  Field,
+  INPUT_CLASS,
+  isoToDateInput,
+  parseAmount,
+  PRIMARY_BUTTON,
+  QtyStepper,
+  SearchIcon,
+  todayIst,
+} from "./ui";
 
 type Line = { productId: number; qty: number; cost: string };
 
@@ -48,6 +61,7 @@ const ADD_BUTTON =
   "h-11 w-full rounded-ios bg-ios-surface-2 text-[15px] font-semibold text-ios-blue ring-1 ring-inset ring-ios-separator active:opacity-60";
 const NEW_SUPPLIER = "__new__";
 const EXPENSE_PRESETS = ["Courier charge", "Travel"];
+const RETURN_EXPENSE_PRESETS = ["Courier charge"];
 const CHEVRON =
   "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6' fill='none' stroke='%238e8e93' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")";
 
@@ -129,25 +143,48 @@ function RemoveButton({ label, onClick }: { label: string; onClick: () => void }
  * Stock bought in: the payment goes into the cash book as Sent, new pieces
  * become products with the next free code in their category, restocked
  * products' stock goes up, and each extra expense (courier, travel) is its own
- * cash-book line. The supplier and payment start as on the last purchase.
+ * cash-book line tied to the purchase. The supplier and payment start as on
+ * the last purchase.
+ *
+ * The same screen makes a purchase return (pieces back to the supplier, the
+ * refund in, courier paid to send them) and edits a saved purchase or return.
  */
-export function PurchaseForm({ catalog, backTo }: { catalog: AvCatalog; backTo: string }) {
+export function PurchaseForm({
+  catalog,
+  backTo,
+  existing,
+  kind,
+}: {
+  catalog: AvCatalog;
+  backTo: string;
+  /** A saved purchase or return being edited; null for a new one. */
+  existing: AvPurchaseDTO | null;
+  kind: "PURCHASE" | "PURCHASE_RETURN";
+}) {
   const router = useRouter();
   const { products, lastPurchase } = catalog;
+  const isReturn = kind === "PURCHASE_RETURN";
+  const isEdit = existing !== null;
+  // Only a new purchase keeps a draft on this device.
+  const useDraft = !isEdit && !isReturn;
   const defaultPerson = lastPurchase.person ?? catalog.suppliers[0]?.name ?? "";
   const defaultMode: AvPayMode = lastPurchase.mode ?? "GPAY";
   const [suppliers, setSuppliers] = useState(catalog.suppliers);
   const [categories, setCategories] = useState(catalog.categories);
-  const [person, setPerson] = useState(defaultPerson);
+  const [person, setPerson] = useState(existing ? (existing.person ?? "") : defaultPerson);
   const [newSupplier, setNewSupplier] = useState<string | null>(null);
-  const [date, setDate] = useState(todayIst());
-  const [mode, setMode] = useState<AvPayMode>(defaultMode);
+  const [date, setDate] = useState(existing ? isoToDateInput(existing.at) : todayIst());
+  const [mode, setMode] = useState<AvPayMode>(existing?.mode ?? defaultMode);
   const [items, setItems] = useState<NewItem[]>([]);
-  const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [nextKey, setNextKey] = useState(1);
+  const [expenses, setExpenses] = useState<Expense[]>(
+    () => existing?.expenses.map((e, index) => ({ key: index + 1, label: e.label, amount: amountText(e.amount) })) ?? [],
+  );
+  const [nextKey, setNextKey] = useState((existing?.expenses.length ?? 0) + 1);
   const [newCategory, setNewCategory] = useState<{ itemKey: number; name: string; prefix: string } | null>(null);
-  const [lines, setLines] = useState<Line[]>([]);
-  const [note, setNote] = useState("");
+  const [lines, setLines] = useState<Line[]>(
+    () => existing?.lines.map((l) => ({ productId: l.productId, qty: l.qty, cost: amountText(l.cost) })) ?? [],
+  );
+  const [note, setNote] = useState(existing?.note ?? "");
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -157,6 +194,10 @@ export function PurchaseForm({ catalog, backTo }: { catalog: AvCatalog; backTo: 
 
   // Bring back what was typed last time on this device.
   useEffect(() => {
+    if (!useDraft) {
+      setRestoredAt(null);
+      return;
+    }
     const draft = readDraft();
     if (draft) {
       const known = new Set(products.map((p) => p.id));
@@ -176,7 +217,7 @@ export function PurchaseForm({ catalog, backTo }: { catalog: AvCatalog; backTo: 
 
   // Keep the draft up to date as things are typed.
   useEffect(() => {
-    if (restoredAt === undefined) return;
+    if (restoredAt === undefined || !useDraft) return;
     const timer = window.setTimeout(() => {
       try {
         if (items.length === 0 && lines.length === 0 && expenses.length === 0 && !note.trim()) {
@@ -190,7 +231,7 @@ export function PurchaseForm({ catalog, backTo }: { catalog: AvCatalog; backTo: 
       }
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [restoredAt, person, date, mode, items, expenses, lines, note, nextKey]);
+  }, [useDraft, restoredAt, person, date, mode, items, expenses, lines, note, nextKey]);
 
   const startFresh = () => {
     clearDraft();
@@ -228,10 +269,14 @@ export function PurchaseForm({ catalog, backTo }: { catalog: AvCatalog; backTo: 
 
   const byId = new Map(products.map((p) => [p.id, p]));
   const picked = new Set(lines.map((l) => l.productId));
+  // On an edited return, what it already sent back is free to send again.
+  const savedQty = new Map(existing?.lines.map((l) => [l.productId, l.qty]) ?? []);
+  const returnable = (productId: number) => (byId.get(productId)?.stockQty ?? 0) + (savedQty.get(productId) ?? 0);
   const needle = query.trim().toLowerCase();
   const matches = needle
     ? products
         .filter((p) => p.isActive && !picked.has(p.id))
+        .filter((p) => !isReturn || returnable(p.id) > 0)
         .filter((p) => `${p.code} ${p.categoryName} ${p.description ?? ""}`.toLowerCase().includes(needle))
         .slice(0, 10)
     : [];
@@ -240,7 +285,8 @@ export function PurchaseForm({ catalog, backTo }: { catalog: AvCatalog; backTo: 
     lines.reduce((sum, line) => sum + line.qty * parseAmount(line.cost), 0);
   const filledExpenses = expenses.filter((e) => e.label.trim() || parseAmount(e.amount) > 0);
   const expensesCost = filledExpenses.reduce((sum, e) => sum + parseAmount(e.amount), 0);
-  const paid = itemsCost + expensesCost;
+  // A purchase pays for items and expenses together; a return takes the refund in and pays the courier.
+  const paid = isReturn ? itemsCost : itemsCost + expensesCost;
   const pieces = items.reduce((s, i) => s + i.qty, 0) + lines.reduce((s, l) => s + l.qty, 0);
 
   const takeKey = () => {
@@ -342,7 +388,9 @@ export function PurchaseForm({ catalog, backTo }: { catalog: AvCatalog; backTo: 
     }
     startTransition(async () => {
       const result = await savePurchase({
-        at: dateInputToIso(date),
+        id: existing?.id ?? null,
+        kind,
+        at: dateInputToIso(date, existing?.at),
         person,
         mode,
         amount: null,
@@ -363,15 +411,34 @@ export function PurchaseForm({ catalog, backTo }: { catalog: AvCatalog; backTo: 
         setError(result.error);
         return;
       }
-      clearDraft();
+      if (useDraft) clearDraft();
       router.push(backTo);
       router.refresh();
     });
   };
 
+  const remove = () => {
+    if (!existing) return;
+    const what = isReturn ? "this return? Its pieces come back into stock" : "this purchase? Its pieces go back out of stock";
+    if (!window.confirm(`Delete ${what}, and its courier/travel lines go too.`)) return;
+    setError(null);
+    startTransition(async () => {
+      const result = await deleteLedgerEntry(existing.id);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      router.push(backTo);
+      router.refresh();
+    });
+  };
+
+  const title = isReturn ? (isEdit ? "Edit return" : "Purchase return") : isEdit ? "Edit purchase" : "Purchase";
+  const eyebrow = isReturn ? "Stock back, refund in" : "Money out, stock in";
+
   return (
     <div className="space-y-5">
-      <AvHeader title="Purchase" eyebrow="Money out, stock in">
+      <AvHeader title={title} eyebrow={eyebrow}>
         <Link href={backTo} className="h-9 rounded-full px-3 text-[15px] font-medium leading-9 text-ios-blue active:opacity-60">
           ‹ Back
         </Link>
@@ -387,7 +454,7 @@ export function PurchaseForm({ catalog, backTo }: { catalog: AvCatalog; backTo: 
       ) : null}
 
       <div ref={sheetRef} className="ios-card space-y-5 p-4">
-        <Field label="Bought from">
+        <Field label={isReturn ? "Returned to" : "Bought from"}>
           <select
             value={newSupplier !== null ? NEW_SUPPLIER : person}
             onChange={(e) => {
@@ -433,13 +500,24 @@ export function PurchaseForm({ catalog, backTo }: { catalog: AvCatalog; backTo: 
           <Field label="Date">
             <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" className={INPUT_CLASS} />
           </Field>
-          <Field label="Paid ₹" hint={expensesCost > 0 ? `Items ${inr(itemsCost)} + expenses ${inr(expensesCost)}` : "Worked out from the items"}>
-            <output aria-label="Amount paid" className="flex h-12 items-center text-[24px] font-bold tabular-nums">
+          <Field
+            label={isReturn ? "Refund ₹" : "Paid ₹"}
+            hint={
+              isReturn
+                ? expensesCost > 0
+                  ? `Courier ${inr(expensesCost)} paid out separately`
+                  : "Worked out from the items"
+                : expensesCost > 0
+                  ? `Items ${inr(itemsCost)} + expenses ${inr(expensesCost)}`
+                  : "Worked out from the items"
+            }
+          >
+            <output aria-label={isReturn ? "Refund" : "Amount paid"} className="flex h-12 items-center text-[24px] font-bold tabular-nums">
               {inr(paid)}
             </output>
           </Field>
         </div>
-        <Field label="Payment">
+        <Field label={isReturn ? "Refund received by" : "Payment"}>
           <div className="flex flex-wrap gap-2">
             {AV_MODES.map((option) => (
               <Chip key={option} active={mode === option} onClick={() => setMode(option)}>
@@ -449,117 +527,127 @@ export function PurchaseForm({ catalog, backTo }: { catalog: AvCatalog; backTo: 
           </div>
         </Field>
 
-        <Field label="New items">
-          <div className="space-y-3">
-            {items.map((item, index) => (
-              <div key={item.key} className="space-y-2.5 overflow-hidden rounded-ios bg-ios-surface-2 p-3 ring-1 ring-inset ring-ios-separator">
-                <span className="block text-[13px] font-medium text-ios-label-2">Item {index + 1} · category</span>
-                <div data-category-row className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  {categories.map((category) => (
-                    <span key={category.id} className="flex-none">
-                      <Chip active={item.categoryId === category.id} onClick={() => pickCategory(item, category)}>
-                        {category.name}
-                      </Chip>
-                    </span>
-                  ))}
-                  {newCategory?.itemKey === item.key ? null : (
-                    <span className="flex-none">
-                      <Chip active={false} onClick={() => setNewCategory({ itemKey: item.key, name: "", prefix: "" })}>
-                        + New
-                      </Chip>
-                    </span>
-                  )}
-                </div>
-                {newCategory?.itemKey === item.key ? (
-                  <div className="flex gap-2">
-                    <input
-                      autoFocus
-                      value={newCategory.name}
-                      onChange={(e) => setNewCategory({ ...newCategory, name: e.target.value })}
-                      placeholder="e.g. Necklace"
-                      aria-label="New category name"
-                      className={`${INPUT_CLASS} h-11 min-w-0 flex-1 bg-ios-surface`}
-                    />
-                    <input
-                      value={newCategory.prefix}
-                      onChange={(e) => setNewCategory({ ...newCategory, prefix: e.target.value.toUpperCase() })}
-                      placeholder="NK"
-                      aria-label="Code letters"
-                      className={`${INPUT_CLASS} h-11 w-20 flex-none bg-ios-surface`}
-                    />
-                    <button type="button" onClick={createCategory} disabled={pending} className="h-11 flex-none rounded-ios bg-ios-blue px-4 text-[15px] font-semibold text-white disabled:opacity-50">
-                      Add
-                    </button>
-                  </div>
-                ) : null}
-
-                <div className="flex items-center gap-2">
-                  <div className={`${SMALL_BOX} w-28 flex-none`}>
-                    <span className="text-[13px] text-ios-label-2">ID</span>
-                    <input value={item.code} onChange={(e) => updateItem(item.key, { code: e.target.value.toUpperCase() })} placeholder="C022" aria-label="Item code" className={`${SMALL_INPUT} font-semibold`} />
-                  </div>
-                  <div className={`${SMALL_BOX} flex-1`}>
-                    <input value={item.description} onChange={(e) => updateItem(item.key, { description: e.target.value })} placeholder="Description (optional)" aria-label="Description" className={SMALL_INPUT} />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <label className="block">
-                    <span className={SMALL_LABEL}>Purchase ₹</span>
-                    <span className={SMALL_BOX}>
-                      <input inputMode="decimal" value={item.purchase} onChange={(e) => setPurchase(item, e.target.value)} placeholder="0" aria-label="Purchase price" className={SMALL_INPUT} />
-                    </span>
-                  </label>
-                  <label className="block">
-                    <span className={SMALL_LABEL}>Selling ₹</span>
-                    <span className={SMALL_BOX}>
-                      <input inputMode="decimal" value={item.selling} onChange={(e) => setSelling(item, e.target.value)} placeholder="0" aria-label="Selling price" className={SMALL_INPUT} />
-                    </span>
-                  </label>
-                  <label className="block">
-                    <span className={SMALL_LABEL}>Margin %</span>
-                    <span className={SMALL_BOX}>
-                      <input inputMode="decimal" value={item.margin} onChange={(e) => setMargin(item, e.target.value)} placeholder="0" aria-label="Margin percent" className={SMALL_INPUT} />
-                    </span>
-                  </label>
-                </div>
-
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[13px] text-ios-label-2">Qty type</span>
-                  <div className="flex gap-1.5">
-                    {AV_UNITS.map((option) => (
-                      <Chip key={option} active={item.unit === option} onClick={() => updateItem(item.key, { unit: option })}>
-                        {UNIT_LABEL[option]}
-                      </Chip>
+        {isReturn ? null : (
+          <Field label="New items">
+            <div className="space-y-3">
+              {items.map((item, index) => (
+                <div key={item.key} className="space-y-2.5 overflow-hidden rounded-ios bg-ios-surface-2 p-3 ring-1 ring-inset ring-ios-separator">
+                  <span className="block text-[13px] font-medium text-ios-label-2">Item {index + 1} · category</span>
+                  <div data-category-row className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    {categories.map((category) => (
+                      <span key={category.id} className="flex-none">
+                        <Chip active={item.categoryId === category.id} onClick={() => pickCategory(item, category)}>
+                          {category.name}
+                        </Chip>
+                      </span>
                     ))}
+                    {newCategory?.itemKey === item.key ? null : (
+                      <span className="flex-none">
+                        <Chip active={false} onClick={() => setNewCategory({ itemKey: item.key, name: "", prefix: "" })}>
+                          + New
+                        </Chip>
+                      </span>
+                    )}
+                  </div>
+                  {newCategory?.itemKey === item.key ? (
+                    <div className="flex gap-2">
+                      <input
+                        autoFocus
+                        value={newCategory.name}
+                        onChange={(e) => setNewCategory({ ...newCategory, name: e.target.value })}
+                        placeholder="e.g. Necklace"
+                        aria-label="New category name"
+                        className={`${INPUT_CLASS} h-11 min-w-0 flex-1 bg-ios-surface`}
+                      />
+                      <input
+                        value={newCategory.prefix}
+                        onChange={(e) => setNewCategory({ ...newCategory, prefix: e.target.value.toUpperCase() })}
+                        placeholder="NK"
+                        aria-label="Code letters"
+                        className={`${INPUT_CLASS} h-11 w-20 flex-none bg-ios-surface`}
+                      />
+                      <button type="button" onClick={createCategory} disabled={pending} className="h-11 flex-none rounded-ios bg-ios-blue px-4 text-[15px] font-semibold text-white disabled:opacity-50">
+                        Add
+                      </button>
+                    </div>
+                  ) : null}
+
+                  <div className="flex items-center gap-2">
+                    <div className={`${SMALL_BOX} w-28 flex-none`}>
+                      <span className="text-[13px] text-ios-label-2">ID</span>
+                      <input value={item.code} onChange={(e) => updateItem(item.key, { code: e.target.value.toUpperCase() })} placeholder="C022" aria-label="Item code" className={`${SMALL_INPUT} font-semibold`} />
+                    </div>
+                    <div className={`${SMALL_BOX} flex-1`}>
+                      <input value={item.description} onChange={(e) => updateItem(item.key, { description: e.target.value })} placeholder="Description (optional)" aria-label="Description" className={SMALL_INPUT} />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <label className="block">
+                      <span className={SMALL_LABEL}>Purchase ₹</span>
+                      <span className={SMALL_BOX}>
+                        <input inputMode="decimal" value={item.purchase} onChange={(e) => setPurchase(item, e.target.value)} placeholder="0" aria-label="Purchase price" className={SMALL_INPUT} />
+                      </span>
+                    </label>
+                    <label className="block">
+                      <span className={SMALL_LABEL}>Selling ₹</span>
+                      <span className={SMALL_BOX}>
+                        <input inputMode="decimal" value={item.selling} onChange={(e) => setSelling(item, e.target.value)} placeholder="0" aria-label="Selling price" className={SMALL_INPUT} />
+                      </span>
+                    </label>
+                    <label className="block">
+                      <span className={SMALL_LABEL}>Margin %</span>
+                      <span className={SMALL_BOX}>
+                        <input inputMode="decimal" value={item.margin} onChange={(e) => setMargin(item, e.target.value)} placeholder="0" aria-label="Margin percent" className={SMALL_INPUT} />
+                      </span>
+                    </label>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] text-ios-label-2">Qty type</span>
+                    <div className="flex gap-1.5">
+                      {AV_UNITS.map((option) => (
+                        <Chip key={option} active={item.unit === option} onClick={() => updateItem(item.key, { unit: option })}>
+                          {UNIT_LABEL[option]}
+                        </Chip>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <QtyStepper value={item.qty} min={0} onChange={(qty) => updateItem(item.key, { qty })} />
+                    {/* Taking the count down to 0 is how an item is let go of: only then does delete appear. */}
+                    {item.qty === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setItems((c) => c.filter((i) => i.key !== item.key))}
+                        className="flex h-9 items-center gap-1.5 rounded-full bg-ios-red-soft px-3.5 text-[14px] font-semibold text-ios-red active:scale-95"
+                      >
+                        <TrashIcon />
+                        Delete item
+                      </button>
+                    ) : item.qty > 1 && parseAmount(item.purchase) > 0 ? (
+                      <span className="text-[13px] text-ios-label-2">{inr(item.qty * parseAmount(item.purchase))} for {item.qty}</span>
+                    ) : null}
                   </div>
                 </div>
+              ))}
+              <button type="button" onClick={addItem} className={ADD_BUTTON}>
+                + Add item
+              </button>
+            </div>
+          </Field>
+        )}
 
-                <div className="flex items-center justify-between">
-                  <QtyStepper value={item.qty} min={0} onChange={(qty) => updateItem(item.key, { qty })} />
-                  {/* Taking the count down to 0 is how an item is let go of: only then does delete appear. */}
-                  {item.qty === 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => setItems((c) => c.filter((i) => i.key !== item.key))}
-                      className="flex h-9 items-center gap-1.5 rounded-full bg-ios-red-soft px-3.5 text-[14px] font-semibold text-ios-red active:scale-95"
-                    >
-                      <TrashIcon />
-                      Delete item
-                    </button>
-                  ) : item.qty > 1 && parseAmount(item.purchase) > 0 ? (
-                    <span className="text-[13px] text-ios-label-2">{inr(item.qty * parseAmount(item.purchase))} for {item.qty}</span>
-                  ) : null}
-                </div>
-              </div>
-            ))}
-            <button type="button" onClick={addItem} className={ADD_BUTTON}>
-              + Add item
-            </button>
-          </div>
-        </Field>
-
-        <Field label="Restock an existing item (optional)">
+        <Field
+          label={
+            isReturn
+              ? "Items sent back"
+              : isEdit
+                ? "Items on this purchase · add more from stock"
+                : "Restock an existing item (optional)"
+          }
+        >
           <div className="space-y-3">
             <div>
               <div className="relative">
@@ -582,7 +670,7 @@ export function PurchaseForm({ catalog, backTo }: { catalog: AvCatalog; backTo: 
                       >
                         <span className="w-14 flex-none text-[13px] font-semibold text-ios-blue">{p.code}</span>
                         <span className="min-w-0 flex-1 truncate text-[14px]">{avProductLabel(p)}</span>
-                        <span className="flex-none text-[13px] text-ios-label-3">{p.stockQty} now</span>
+                        <span className="flex-none text-[13px] text-ios-label-3">{p.stockQty} in stock</span>
                       </button>
                     </li>
                   ))}
@@ -604,7 +692,11 @@ export function PurchaseForm({ catalog, backTo }: { catalog: AvCatalog; backTo: 
                   <div className="grid grid-cols-2 items-end gap-2">
                     <div>
                       <span className={SMALL_LABEL}>Qty</span>
-                      <QtyStepper value={line.qty} onChange={(qty) => update(line.productId, { qty })} />
+                      <QtyStepper
+                        value={line.qty}
+                        max={isReturn ? returnable(line.productId) : undefined}
+                        onChange={(qty) => update(line.productId, { qty })}
+                      />
                     </div>
                     <label className="block">
                       <span className={SMALL_LABEL}>Cost ₹ (each)</span>
@@ -619,7 +711,7 @@ export function PurchaseForm({ catalog, backTo }: { catalog: AvCatalog; backTo: 
           </div>
         </Field>
 
-        <Field label="Additional expenses (optional)">
+        <Field label={isReturn ? "Courier charges to send it back (optional)" : "Additional expenses (optional)"}>
           <div className="space-y-2">
             {expenses.map((expense) => (
               <div key={expense.key} className="flex items-center gap-2">
@@ -645,7 +737,7 @@ export function PurchaseForm({ catalog, backTo }: { catalog: AvCatalog; backTo: 
               </div>
             ))}
             <div className="flex flex-wrap gap-2">
-              {EXPENSE_PRESETS.map((label) => (
+              {(isReturn ? RETURN_EXPENSE_PRESETS : EXPENSE_PRESETS).map((label) => (
                 <Chip key={label} active={false} onClick={() => addExpense(label)}>
                   + {label}
                 </Chip>
@@ -666,12 +758,20 @@ export function PurchaseForm({ catalog, backTo }: { catalog: AvCatalog; backTo: 
       <div className="sticky bottom-[calc(3.75rem+1px+env(safe-area-inset-bottom))] z-20 -mx-4 space-y-2 border-t border-ios-separator bg-ios-surface/95 px-4 py-3 backdrop-blur-xl md:bottom-0 md:mx-0 md:rounded-ios md:border md:shadow-ios">
         <ErrorText error={error} />
         <div className="flex items-center justify-between">
-          <span className="text-[14px] text-ios-label-2">{pieces} pcs into stock</span>
-          <span className="text-[20px] font-bold tabular-nums">{inr(paid)}</span>
+          <span className="text-[14px] text-ios-label-2">
+            {isReturn ? `${pieces} pcs back to supplier` : `${pieces} pcs into stock`}
+            {isReturn && expensesCost > 0 ? ` · courier −${inr(expensesCost)}` : ""}
+          </span>
+          <span className="text-[20px] font-bold tabular-nums">{isReturn ? `+${inr(paid)}` : inr(paid)}</span>
         </div>
         <button type="button" disabled={pending || !(paid > 0)} onClick={submit} className={PRIMARY_BUTTON}>
-          {pending ? "Saving…" : "Save purchase"}
+          {pending ? "Saving…" : isEdit ? "Save changes" : isReturn ? "Save return" : "Save purchase"}
         </button>
+        {isEdit ? (
+          <button type="button" disabled={pending} onClick={remove} className="h-10 w-full text-[15px] font-medium text-ios-red">
+            {isReturn ? "Delete return" : "Delete purchase"}
+          </button>
+        ) : null}
       </div>
     </div>
   );

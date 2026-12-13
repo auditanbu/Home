@@ -97,6 +97,9 @@ export function StockList({
           <Link href="/av/purchase?from=stock" className="h-9 rounded-full px-3.5 text-[14px] font-semibold leading-9 text-ios-blue">
             + Purchase
           </Link>
+          <Link href="/av/purchase?type=return&from=stock" className="h-9 rounded-full px-3.5 text-[14px] font-semibold leading-9 text-ios-blue">
+            ↩ Return
+          </Link>
         </div>
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
           <Chip active={categoryId === null} onClick={() => setCategoryId(null)}>

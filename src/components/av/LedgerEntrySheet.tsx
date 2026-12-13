@@ -1,20 +1,155 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 
 import { Sheet } from "@/components/Sheet";
-import { deleteLedgerEntry, saveLedgerEntry } from "@/lib/av/actions";
-import { AV_MODES, KIND_LABEL, MODE_LABEL, type AvLedgerKind, type AvLedgerRowDTO, type AvPayMode } from "@/lib/av/types";
+import { formatIsoDate } from "@/lib/dates";
+import { deleteLedgerEntry, getPurchase, saveLedgerEntry } from "@/lib/av/actions";
+import {
+  AV_MODES,
+  inr,
+  KIND_LABEL,
+  MODE_LABEL,
+  type AvLedgerKind,
+  type AvLedgerRowDTO,
+  type AvPayMode,
+  type AvPurchaseDTO,
+} from "@/lib/av/types";
 import { Chip, dateInputToIso, ErrorText, Field, INPUT_CLASS, isoToDateInput, parseAmount, PRIMARY_BUTTON, todayIst } from "./ui";
 
 const KINDS: AvLedgerKind[] = ["SALE", "PURCHASE", "OTHER"];
 
+const SECONDARY_BUTTON =
+  "flex h-12 w-full items-center justify-center rounded-ios bg-ios-surface-2 text-[16px] font-semibold text-ios-blue ring-1 ring-inset ring-ios-separator active:opacity-60";
+
+/** Saved with items or courier lines: changed only from the purchase screen. */
+function isPurchaseWithItems(entry: AvLedgerRowDTO): boolean {
+  return (entry.kind === "PURCHASE" || entry.kind === "PURCHASE_RETURN") && (entry.stockLines > 0 || entry.extraLines > 0);
+}
+
+function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 px-3.5 py-2.5">
+      <span className="flex-none text-[14px] text-ios-label-2">{label}</span>
+      <span className="min-w-0 text-right text-[15px] font-medium">{children}</span>
+    </div>
+  );
+}
+
+/** A line as saved, read-only; Edit opens the form (or the purchase screen). */
+function EntryView({ entry, onClose, onEdit }: { entry: AvLedgerRowDTO; onClose: () => void; onEdit: () => void }) {
+  const withItems = isPurchaseWithItems(entry);
+  const [purchase, setPurchase] = useState<AvPurchaseDTO | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!withItems) return;
+    let live = true;
+    getPurchase(entry.id).then((result) => {
+      if (!live) return;
+      if (result.ok) setPurchase(result.data.purchase);
+      else setError(result.error);
+    });
+    return () => {
+      live = false;
+    };
+  }, [entry.id, withItems]);
+
+  const isIn = entry.received > 0;
+  const editHref = `/av/purchase?id=${entry.parentId ?? entry.id}&from=statement`;
+  const editLabel = entry.kind === "PURCHASE_RETURN" ? "Edit return" : "Edit purchase";
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={entry.person ?? KIND_LABEL[entry.kind]}
+      subtitle={`${KIND_LABEL[entry.kind]} · ${formatIsoDate(entry.at)}`}
+      footer={
+        entry.parentId ? (
+          <Link href={editHref} className={SECONDARY_BUTTON}>
+            Open the purchase
+          </Link>
+        ) : withItems ? (
+          <Link href={editHref} className={`${PRIMARY_BUTTON} flex items-center justify-center`}>
+            {editLabel}
+          </Link>
+        ) : (
+          <button type="button" onClick={onEdit} className={PRIMARY_BUTTON}>
+            Edit
+          </button>
+        )
+      }
+    >
+      <div className="space-y-4 pb-3">
+        <p className={`text-center text-[32px] font-bold tabular-nums ${isIn ? "text-ios-green" : "text-ios-red"}`}>
+          {isIn ? `+${inr(entry.received)}` : `−${inr(entry.sent)}`}
+        </p>
+        <div className="divide-y divide-ios-separator rounded-ios bg-ios-surface-2 ring-1 ring-inset ring-ios-separator">
+          <DetailRow label="Particulars">{KIND_LABEL[entry.kind]}</DetailRow>
+          <DetailRow label={isIn ? "Received" : "Sent"}>{inr(isIn ? entry.received : entry.sent)}</DetailRow>
+          {entry.person ? <DetailRow label="Person / for">{entry.person}</DetailRow> : null}
+          <DetailRow label="Date">{formatIsoDate(entry.at)}</DetailRow>
+          {entry.mode ? <DetailRow label="Mode">{MODE_LABEL[entry.mode]}</DetailRow> : null}
+          {entry.note ? <DetailRow label="Note">{entry.note}</DetailRow> : null}
+          <DetailRow label="Balance after">{inr(entry.balance)}</DetailRow>
+        </div>
+
+        {entry.parentId ? (
+          <p className="text-[14px] text-ios-label-2">
+            This charge was saved with a purchase. Open the purchase to change or remove it.
+          </p>
+        ) : null}
+
+        {withItems ? (
+          <section>
+            <h3 className="pb-1.5 text-[13px] font-medium text-ios-label-2">
+              {entry.kind === "PURCHASE_RETURN" ? "Items sent back" : "Items bought"}
+            </h3>
+            <ErrorText error={error} />
+            {purchase === null ? (
+              error ? null : <p className="text-[13px] text-ios-label-3">Loading…</p>
+            ) : (
+              <ul className="divide-y divide-ios-separator rounded-ios ring-1 ring-inset ring-ios-separator">
+                {purchase.lines.map((line) => (
+                  <li key={line.productId} className="flex items-center gap-3 px-3 py-2 text-[14px]">
+                    <span className="w-14 flex-none font-semibold text-ios-blue">{line.code}</span>
+                    <span className="min-w-0 flex-1 truncate">{line.label}</span>
+                    <span className="flex-none tabular-nums text-ios-label-2">
+                      {line.qty} × {inr(line.cost)}
+                    </span>
+                  </li>
+                ))}
+                {purchase.expenses.map((expense) => (
+                  <li key={expense.id} className="flex items-center gap-3 px-3 py-2 text-[14px]">
+                    <span className="min-w-0 flex-1 truncate text-ios-label-2">{expense.label}</span>
+                    <span className="flex-none tabular-nums text-ios-red">−{inr(expense.amount)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        ) : null}
+      </div>
+    </Sheet>
+  );
+}
+
 /**
- * One cash-book line by hand — a sale without a bill, a payment, a plastic
- * box. A bill's own line is read-only here: it follows the bill.
+ * One cash-book line. A saved line opens read-only first, with Edit to
+ * change it. A bill's own line follows the bill; a purchase saved with items
+ * is changed on the purchase screen, so its stock stays in step.
  */
 export function LedgerEntrySheet({ entry, onClose }: { entry: AvLedgerRowDTO | null; onClose: () => void }) {
+  const [editing, setEditing] = useState(entry === null);
+  if (entry && entry.saleId == null && !editing) {
+    return <EntryView entry={entry} onClose={onClose} onEdit={() => setEditing(true)} />;
+  }
+  return <LedgerForm entry={entry} onClose={onClose} />;
+}
+
+function LedgerForm({ entry, onClose }: { entry: AvLedgerRowDTO | null; onClose: () => void }) {
   const [kind, setKind] = useState<AvLedgerKind>(entry?.kind ?? "OTHER");
   const [direction, setDirection] = useState<"in" | "out">(entry ? (entry.received > 0 ? "in" : "out") : "out");
   const [amount, setAmount] = useState(entry ? String(entry.received || entry.sent) : "");

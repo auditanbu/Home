@@ -587,6 +587,8 @@ enum AvSaleStatus {
 enum AvLedgerKind {
   SALE
   PURCHASE
+  /// Stock sent back to a supplier: pieces out of stock, the refund in.
+  PURCHASE_RETURN
   OTHER
 }
 
@@ -595,6 +597,8 @@ enum AvMoveReason {
   OPENING
   PURCHASE
   SALE
+  /// Sent back to the supplier on a purchase return.
+  RETURN
   /// A hand correction — a count, a damaged piece, a gift.
   ADJUST
 }
@@ -654,8 +658,12 @@ model AvStockMove {
   note          String?
   /// Set for SALE moves; removed with the bill.
   saleId        Int?
-  /// Set for PURCHASE moves: the cash-book line that paid for them.
+  /// Set for PURCHASE and RETURN moves: the cash-book line that paid for
+  /// them (or took the refund).
   ledgerEntryId Int?
+  /// Price per piece on a purchase or return line, so the purchase reopens
+  /// with the prices it was saved with.
+  unitCost      Decimal?     @db.Decimal(10, 2)
   createdAt     DateTime     @default(now())
 
   product     AvProduct      @relation(fields: [productId], references: [id], onDelete: Cascade)
@@ -727,12 +735,18 @@ model AvLedgerEntry {
   /// The bill this line was written for. A sale's line is kept in step with
   /// the bill and goes when the bill goes.
   saleId    Int?         @unique
+  /// Set on a courier/travel line written with a purchase or a purchase
+  /// return: the purchase line it belongs to. Edited and deleted with it.
+  parentId  Int?
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
 
-  sale  AvSale?       @relation(fields: [saleId], references: [id], onDelete: Cascade)
-  moves AvStockMove[]
+  sale   AvSale?         @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  moves  AvStockMove[]
+  parent AvLedgerEntry?  @relation("AvLedgerExtras", fields: [parentId], references: [id], onDelete: Cascade)
+  extras AvLedgerEntry[] @relation("AvLedgerExtras")
 
   @@index([monthKey])
   @@index([at])
+  @@index([parentId])
 }
