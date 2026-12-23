@@ -126,6 +126,30 @@ const UNIT_DEMOTE_TO: Partial<Record<UnitType, UnitType>> = {
   L: "ML",
 };
 
+/** One-tap amounts for loose items, in grams / ml. */
+const QUICK_AMOUNTS = [100, 200, 250, 500, 750, 1000, 2000, 5000];
+
+/**
+ * The amounts people usually buy, for a weight or volume unit; empty for
+ * countable and Rs items, whose steps are already the amounts people want.
+ *
+ * Kept in the big unit wherever that lands on its 0.5 step grid, so picking
+ * 500 g on a kg item leaves it stepping in 0.5 kg. The rest (250 g) need the
+ * small unit, since 0.25 kg would be snapped away.
+ */
+export function quickAmountsFor(unit: UnitType): { quantity: number; unit: UnitType }[] {
+  const small = UNIT_DEMOTE_TO[unit] ?? unit;
+  const big = UNIT_PROMOTE_TO[small];
+  if (!big) return [];
+  return QUICK_AMOUNTS.map((amount) => {
+    const inBig = amount / UNIT_PROMOTE_FACTOR;
+    const fitsBig = inBig % stepFor(big) === 0;
+    return amount >= UNIT_PROMOTE_FACTOR || (unit === big && fitsBig)
+      ? { quantity: inBig, unit: big }
+      : { quantity: amount, unit: small };
+  });
+}
+
 /**
  * How a quantity should actually be displayed: kg/L amounts under 1 read
  * as g/ml instead (0.5 kg -> 500 g) — the inverse of the g/ml -> kg/L

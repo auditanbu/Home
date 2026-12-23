@@ -614,6 +614,7 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
                             minOverride={0}
                             onBelowMin={() => remove(item)}
                             onChange={(quantity, unitType) => changeQuantity(item, quantity, unitType)}
+                            quickTitle={name.primary}
                             aria-label={`Quantity for ${item.nameEn}`}
                           />
                         ) : (
