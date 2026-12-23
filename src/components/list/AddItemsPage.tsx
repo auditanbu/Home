@@ -84,6 +84,11 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
   const [searchOpen, setSearchOpen] = useState(false);
   const [categoryId, setCategoryId] = useState<number | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  // Rows edited while a status filter is on. The edit itself stops them
+  // matching (0 → 50 g is no longer "Zero qty"), and dropping the row on that
+  // first tap left it saved at one step with the stepper gone. They stay put
+  // until a filter is picked again.
+  const [heldIds, setHeldIds] = useState<ReadonlySet<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
@@ -94,6 +99,16 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
 
   const [expandedItemId, setExpandedItemId] = useState<number | null>(null);
   const [historyByItem, setHistoryByItem] = useState<Record<number, PriceHistoryDTO[] | undefined>>({});
+
+  const pickStatusFilter = (next: StatusFilter) => {
+    setStatusFilter(next);
+    setHeldIds(new Set());
+  };
+
+  const holdRow = (itemId: number) => {
+    if (statusFilter === "all") return;
+    setHeldIds((current) => (current.has(itemId) ? current : new Set(current).add(itemId)));
+  };
 
   const toggleExpanded = (item: MasterItemDTO) => {
     setExpandedItemId((current) => (current === item.id ? null : item.id));
@@ -154,6 +169,7 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
   }, [items, query]);
 
   const matchesStatus = (item: MasterItemDTO) => {
+    if (heldIds.has(item.id)) return true;
     const entry = entries[item.id];
     if (statusFilter === "unselected" && entry) return false;
     if (statusFilter === "zero" && (!entry || entry.quantity !== 0)) return false;
@@ -169,7 +185,7 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
   const forCategoryMenu = useMemo(
     () => searchMatches.filter(matchesStatus),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [searchMatches, statusFilter, entries],
+    [searchMatches, statusFilter, entries, heldIds],
   );
   const forStatusMenu = useMemo(
     () => searchMatches.filter(matchesCategory),
@@ -210,6 +226,7 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
    */
   const add = (item: MasterItemDTO) => {
     setError(null);
+    holdRow(item.id);
     const unitType = item.unitType;
     setEntries((current) => ({
       ...current,
@@ -251,6 +268,7 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
     const entry = entries[item.id];
     if (!entry) return;
 
+    holdRow(item.id);
     setEntries((current) => ({ ...current, [item.id]: { ...entry, quantity, unitType } }));
 
     if (entry.listItemId === null) {
@@ -291,6 +309,7 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
   const remove = (item: MasterItemDTO) => {
     const entry = entries[item.id];
     if (!entry) return;
+    holdRow(item.id);
     setEntries((current) => {
       const next = { ...current };
       delete next[item.id];
@@ -392,7 +411,7 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
       const name = newDraft.nameTa.trim() || newDraft.nameEn.trim();
       setNewDraft(null);
       setCategoryId(null);
-      setStatusFilter("all");
+      pickStatusFilter("all");
       setSearchOpen(true);
       setQuery(name);
       router.refresh();
@@ -595,6 +614,7 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
                             minOverride={0}
                             onBelowMin={() => remove(item)}
                             onChange={(quantity, unitType) => changeQuantity(item, quantity, unitType)}
+                            quickTitle={name.primary}
                             aria-label={`Quantity for ${item.nameEn}`}
                           />
                         ) : (
@@ -718,7 +738,7 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
         label="Show"
         options={statusFilterOptions}
         value={statusFilter}
-        onChange={setStatusFilter}
+        onChange={pickStatusFilter}
       />
       <FilterSheet
         open={openSheet === "language"}

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { QuickQtySheet } from "@/components/QuickQtySheet";
 import {
   UNIT_LABEL,
   displayUnitFor,
@@ -9,6 +10,7 @@ import {
   incrementWithUnit,
   minFor,
   normalizeWithUnit,
+  quickAmountsFor,
   roundQty,
   stepFor,
   type UnitType,
@@ -31,6 +33,11 @@ type StepperProps = {
   minOverride?: number;
   /** Fires instead of decrementing once the value is already at the floor. */
   onBelowMin?: () => void;
+  /**
+   * Set to make tapping a weight or volume open a sheet of common amounts
+   * under this title. Leave out inside a Sheet — two must never stack.
+   */
+  quickTitle?: string;
 };
 
 const HOLD_DELAY_MS = 450;
@@ -47,7 +54,8 @@ const HOLD_FAST_INTERVAL_MS = 45;
  *   blank  -> 1    (1 → 2 → 3)
  *
  * Press and hold either button to repeat, and tap the value to type an
- * exact amount (which snaps back onto the unit's step grid on blur).
+ * exact amount (which snaps back onto the unit's step grid on blur). With
+ * `quickTitle`, tapping a weight or volume offers common amounts instead.
  */
 export function Stepper({
   value,
@@ -58,7 +66,9 @@ export function Stepper({
   "aria-label": ariaLabel,
   minOverride,
   onBelowMin,
+  quickTitle,
 }: StepperProps) {
+  const [quickOpen, setQuickOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const timers = useRef<{ timeout?: ReturnType<typeof setTimeout>; interval?: ReturnType<typeof setInterval> }>({});
@@ -147,6 +157,7 @@ export function Stepper({
   const buttonSize = compact ? "h-10 w-10" : "h-12 w-12";
   const valueWidth = compact ? "min-w-[4.25rem]" : "min-w-[5.5rem]";
   const unitLabel = UNIT_LABEL[unit];
+  const hasQuick = quickTitle !== undefined && quickAmountsFor(unit).length > 0;
   // Display only (0.5 kg reads as 500 g) — editing stays in the item's
   // stored unit so a typed amount round-trips without surprises.
   const display = displayUnitFor(value, unit);
@@ -194,7 +205,12 @@ export function Stepper({
         <button
           type="button"
           disabled={disabled}
+          aria-haspopup={hasQuick ? "dialog" : undefined}
           onClick={() => {
+            if (hasQuick) {
+              setQuickOpen(true);
+              return;
+            }
             setDraft(formatQtyValue(value, unit));
             setEditing(true);
           }}
@@ -204,6 +220,18 @@ export function Stepper({
           {formatQtyValue(display.quantity, display.unit)}
           {displayUnitLabel && unit !== "RS" ? (
             <span className="ml-1 text-[13px] font-medium text-ios-label-2">{displayUnitLabel}</span>
+          ) : null}
+          {hasQuick ? (
+            <svg viewBox="0 0 24 24" className="ml-0.5 inline h-3 w-3 text-ios-blue" aria-hidden>
+              <path
+                d="M6 9l6 6 6-6"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
           ) : null}
         </button>
       )}
@@ -228,6 +256,16 @@ export function Stepper({
           />
         </svg>
       </button>
+
+      {quickOpen && quickTitle !== undefined ? (
+        <QuickQtySheet
+          title={quickTitle}
+          value={value}
+          unit={unit}
+          onPick={onChange}
+          onClose={() => setQuickOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }
