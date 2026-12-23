@@ -426,6 +426,26 @@ export function projectPrice(
 }
 
 /**
+ * What a row should cost at its last-paid price. Null when that can't be
+ * worked out: never bought, or bought by a measure the row isn't in now.
+ */
+export function estimateCost(
+  row: { quantity: number; unit: UnitType; size: PackSize | null },
+  last: { price: number | null; quantity: number | null; unit: UnitType | null; size: PackSize | null },
+): number | null {
+  // An Rs row's quantity already is the money to be spent.
+  if (row.unit === "RS") return row.quantity;
+  if (last.price === null || last.quantity === null || last.unit === null) return null;
+
+  const now = totalAmount(row.quantity, row.unit, row.size);
+  const then = totalAmount(last.quantity, last.unit, last.size);
+  const bySize = projectPrice(last.price, then.quantity, then.unit, now.quantity, now.unit);
+  if (bySize !== null) return bySize;
+  // Packs both times, but the size is only known for one of them: go by packs.
+  return projectPrice(last.price, last.quantity, last.unit, row.quantity, row.unit);
+}
+
+/**
  * Maps the spreadsheet's "Qty Type" column onto the UnitType enum.
  * A blank cell means the item is countable.
  */

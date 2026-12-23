@@ -7,12 +7,12 @@ import { useMemo, useRef, useState, useTransition } from "react";
 import {
   CategoryIcon,
   FilterSheet,
-  FunnelIcon,
   selectedOption,
   type FilterOption,
 } from "@/components/FilterSheet";
 import { BurgerButton, HeaderMenu, type HeaderMenuItem } from "@/components/HeaderMenu";
 import { Sheet } from "@/components/Sheet";
+import { EstimateBar } from "@/components/list/EstimateBar";
 import { NewItemFields, newItemDraft, type NewItemDraft } from "@/components/list/NewItemFields";
 import { Stepper } from "@/components/Stepper";
 import {
@@ -33,6 +33,7 @@ import {
 import { useRateBasis } from "@/lib/rate-basis";
 import {
   UNIT_TYPES,
+  estimateCost,
   formatPrice,
   formatQty,
   formatQtyWithSize,
@@ -69,7 +70,7 @@ type AddItemsPageProps = {
  */
 type Entry = { listItemId: number | null; quantity: number; unitType: UnitType };
 
-type StatusFilter = "all" | "unselected" | "zero";
+type StatusFilter = "all" | "zero" | "unselected" | "added";
 
 /**
  * Full-page item picker for a draft list. Each row carries its own
@@ -85,7 +86,7 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
   const [categoryId, setCategoryId] = useState<number | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   // Rows edited while a status filter is on. The edit itself stops them
-  // matching (0 → 50 g is no longer "Zero qty"), and dropping the row on that
+  // matching (0 → 50 g is no longer "To check"), and dropping the row on that
   // first tap left it saved at one step with the stepper gone. They stay put
   // until a filter is picked again.
   const [heldIds, setHeldIds] = useState<ReadonlySet<number>>(new Set());
@@ -93,7 +94,7 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
   const [, startTransition] = useTransition();
 
   const [menuOpen, setMenuOpen] = useState(false);
-  const [openSheet, setOpenSheet] = useState<"category" | "status" | "language" | null>(null);
+  const [openSheet, setOpenSheet] = useState<"category" | "language" | null>(null);
   const [newDraft, setNewDraft] = useState<NewItemDraft | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -172,6 +173,7 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
     if (heldIds.has(item.id)) return true;
     const entry = entries[item.id];
     if (statusFilter === "unselected" && entry) return false;
+    if (statusFilter === "added" && !entry) return false;
     if (statusFilter === "zero" && (!entry || entry.quantity !== 0)) return false;
     return true;
   };
@@ -180,7 +182,7 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
 
   // A count next to a filter option is a promise about what picking it gives,
   // so each menu counts against every filter *except its own*. Counting the
-  // whole catalogue instead meant "Zero qty" could show one item while the
+  // whole catalogue instead meant "To check" could show one item while the
   // category menu still offered six.
   const forCategoryMenu = useMemo(
     () => searchMatches.filter(matchesStatus),
@@ -326,6 +328,7 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
 
   const addedCount = Object.values(entries).filter((entry) => entry.listItemId !== null).length;
   const notAddedCount = forStatusMenu.filter((item) => !entries[item.id]).length;
+  const onListCount = forStatusMenu.length - notAddedCount;
   const zeroCount = forStatusMenu.filter((item) => entries[item.id]?.quantity === 0).length;
 
   const categoryFilterOptions: FilterOption<number | null>[] = [
@@ -338,11 +341,50 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
     })),
   ];
 
-  const statusFilterOptions: FilterOption<StatusFilter>[] = [
-    { key: "all", label: "All", value: "all", count: forStatusMenu.length },
-    { key: "unselected", label: "Not added", value: "unselected", count: notAddedCount },
-    { key: "zero", label: "Zero qty", value: "zero", count: zeroCount },
+  const statusChips: { value: StatusFilter; label: string; count: number }[] = [
+    { value: "all", label: "All", count: forStatusMenu.length },
+    { value: "zero", label: "To check", count: zeroCount },
+    { value: "unselected", label: "Not added", count: notAddedCount },
+    { value: "added", label: "Added", count: onListCount },
   ];
+
+  // The whole list, whatever is filtered on screen. The list's own rows are
+  // the fallback because an item retired from the catalogue can still be on it.
+  const estimate = useMemo(() => {
+    const catalogue = new Map(items.map((item) => [item.id, item]));
+    const rows = new Map(list.items.map((row) => [row.itemId, row]));
+    const result = { total: 0, itemCount: 0, toCheck: 0, unpriced: 0 };
+    for (const [key, entry] of Object.entries(entries)) {
+      const itemId = Number(key);
+      const row = rows.get(itemId);
+      const priced = catalogue.get(itemId) ?? row;
+      result.itemCount += 1;
+      if (entry.quantity === 0) {
+        result.toCheck += 1;
+        continue;
+      }
+      // The row keeps the pack size it was added with, so that one wins.
+      const sized = row ?? priced;
+      const cost = priced
+        ? estimateCost(
+            {
+              quantity: entry.quantity,
+              unit: entry.unitType,
+              size: sizeOf(sized?.sizeValue, sized?.sizeUnit),
+            },
+            {
+              price: priced.lastPrice,
+              quantity: priced.lastPriceQuantity,
+              unit: priced.lastPriceUnitType,
+              size: sizeOf(priced.lastPriceSizeValue, priced.lastPriceSizeUnit),
+            },
+          )
+        : null;
+      if (cost === null) result.unpriced += 1;
+      else result.total += cost;
+    }
+    return result;
+  }, [entries, items, list.items]);
 
   // Search stays out of the menu for the same reason the view toggle does on
   // the list screen: it is what you reach for constantly on a 100+ item page.
@@ -367,14 +409,6 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
       onSelect: () => setOpenSheet("category"),
     },
     {
-      key: "status",
-      label: "Show",
-      icon: <FunnelIcon />,
-      detail: selectedOption(statusFilterOptions, statusFilter)?.label,
-      active: statusFilter !== "all",
-      onSelect: () => setOpenSheet("status"),
-    },
-    {
       key: "language",
       label: "Language",
       // aria-hidden: the code is decoration here, and without it the row
@@ -389,7 +423,9 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
     },
   ];
 
-  const filterApplied = categoryId !== null || statusFilter !== "all";
+  // The status filter shows itself in the chips, so the menu's dot only has to
+  // speak for the one still hidden inside it.
+  const filterApplied = categoryId !== null;
 
   /**
    * Saves to the master catalogue only — this page's whole job is adding, so
@@ -419,7 +455,7 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
   };
 
   return (
-    <div className="space-y-5 pb-6">
+    <div className="space-y-5 pb-20">
       {/*
         Frozen header: the master list runs to hundreds of rows, and the
         filters are useless if you have to scroll back up to reach them.
@@ -501,6 +537,34 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
             className="h-11 w-full rounded-ios bg-ios-surface px-4 text-[17px] shadow-ios outline-none focus:ring-2 focus:ring-ios-blue"
           />
         ) : null}
+
+        {/* Tapping the chip already selected re-applies it, which clears out
+            the rows that have been dealt with since. */}
+        <div
+          role="group"
+          aria-label="Show items"
+          className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {statusChips.map((chip) => {
+            const active = statusFilter === chip.value;
+            return (
+              <button
+                key={chip.value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => pickStatusFilter(chip.value)}
+                className={`h-9 flex-none rounded-full px-2.5 text-[13px] font-medium transition active:scale-95 ${
+                  active
+                    ? "bg-ios-blue text-white"
+                    : "bg-ios-surface text-ios-label-2 ring-1 ring-inset ring-ios-separator"
+                }`}
+              >
+                {chip.label}
+                <span className="ml-1 tabular-nums opacity-70">{chip.count}</span>
+              </button>
+            );
+          })}
+        </div>
       </header>
 
       {error ? (
@@ -722,6 +786,8 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
         </div>
       )}
 
+      {estimate.itemCount > 0 ? <EstimateBar listId={list.id} {...estimate} /> : null}
+
       <HeaderMenu open={menuOpen} onOpenChange={setMenuOpen} items={menuItems} />
 
       <FilterSheet
@@ -731,14 +797,6 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
         options={categoryFilterOptions}
         value={categoryId}
         onChange={setCategoryId}
-      />
-      <FilterSheet
-        open={openSheet === "status"}
-        onClose={() => setOpenSheet(null)}
-        label="Show"
-        options={statusFilterOptions}
-        value={statusFilter}
-        onChange={pickStatusFilter}
       />
       <FilterSheet
         open={openSheet === "language"}
