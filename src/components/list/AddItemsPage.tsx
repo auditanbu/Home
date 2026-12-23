@@ -30,10 +30,10 @@ import {
   displayName,
   useLanguage,
 } from "@/lib/language";
+import { estimateRows } from "@/lib/estimate";
 import { useRateBasis } from "@/lib/rate-basis";
 import {
   UNIT_TYPES,
-  estimateCost,
   formatPrice,
   formatQty,
   formatQtyWithSize,
@@ -46,6 +46,7 @@ import {
 import type {
   CategoryDTO,
   ListDetailDTO,
+  ListItemDTO,
   MasterItemDTO,
   PriceHistoryDTO,
   ShopDTO,
@@ -348,42 +349,32 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
     { value: "added", label: "Added", count: onListCount },
   ];
 
-  // The whole list, whatever is filtered on screen. The list's own rows are
-  // the fallback because an item retired from the catalogue can still be on it.
+  // The whole list, whatever is filtered on screen.
   const estimate = useMemo(() => {
     const catalogue = new Map(items.map((item) => [item.id, item]));
-    const rows = new Map(list.items.map((row) => [row.itemId, row]));
-    const result = { total: 0, itemCount: 0, toCheck: 0, unpriced: 0 };
-    for (const [key, entry] of Object.entries(entries)) {
-      const itemId = Number(key);
-      const row = rows.get(itemId);
-      const priced = catalogue.get(itemId) ?? row;
-      result.itemCount += 1;
-      if (entry.quantity === 0) {
-        result.toCheck += 1;
-        continue;
-      }
-      // The row keeps the pack size it was added with, so that one wins.
-      const sized = row ?? priced;
-      const cost = priced
-        ? estimateCost(
-            {
-              quantity: entry.quantity,
-              unit: entry.unitType,
-              size: sizeOf(sized?.sizeValue, sized?.sizeUnit),
-            },
-            {
-              price: priced.lastPrice,
-              quantity: priced.lastPriceQuantity,
-              unit: priced.lastPriceUnitType,
-              size: sizeOf(priced.lastPriceSizeValue, priced.lastPriceSizeUnit),
-            },
-          )
-        : null;
-      if (cost === null) result.unpriced += 1;
-      else result.total += cost;
+    const rows = new Map<number, ListItemDTO>();
+    // An item listed under two shops has one entry here but two rows, and
+    // both of them have to be paid for.
+    const extraRows: ListItemDTO[] = [];
+    for (const row of list.items) {
+      if (rows.has(row.itemId)) extraRows.push(row);
+      else rows.set(row.itemId, row);
     }
-    return result;
+    return estimateRows([
+      ...extraRows.map((row) => ({ ...row, last: row })),
+      ...Object.entries(entries).map(([key, entry]) => {
+        // The row first: it keeps the pack size it was added with, and its
+        // last price is the one the list page totals by.
+        const source = rows.get(Number(key)) ?? catalogue.get(Number(key));
+        return {
+          quantity: entry.quantity,
+          unitType: entry.unitType,
+          sizeValue: source?.sizeValue,
+          sizeUnit: source?.sizeUnit,
+          last: source,
+        };
+      }),
+    ]);
   }, [entries, items, list.items]);
 
   // Search stays out of the menu for the same reason the view toggle does on
@@ -786,7 +777,19 @@ export function AddItemsPage({ list, items, shops, categories }: AddItemsPagePro
         </div>
       )}
 
-      {estimate.itemCount > 0 ? <EstimateBar listId={list.id} {...estimate} /> : null}
+      {estimate.itemCount > 0 ? (
+        <EstimateBar
+          estimate={estimate}
+          action={
+            <Link
+              href={`/grocery/lists/${list.id}`}
+              className="flex h-10 flex-none items-center rounded-full bg-ios-blue px-4 text-[14px] font-semibold text-white transition active:scale-95"
+            >
+              Review list
+            </Link>
+          }
+        />
+      ) : null}
 
       <HeaderMenu open={menuOpen} onOpenChange={setMenuOpen} items={menuItems} />
 

@@ -27,6 +27,7 @@ import { deleteList, reopenList } from "@/lib/actions";
 import { useAdmin } from "@/lib/admin-context";
 import { formatIsoDate, monthKeyToLabel } from "@/lib/dates";
 import { LANGUAGE_CODE, LANGUAGE_NAME, LANGUAGE_ORDER, useLanguage } from "@/lib/language";
+import { matchesListQuery } from "@/lib/list-search";
 import { formatPrice } from "@/lib/units";
 import type { CategoryDTO, ListDetailDTO } from "@/lib/types";
 
@@ -56,6 +57,9 @@ export function ListScreen({ list, categories }: ListScreenProps) {
   const [shopId, setShopId] = useState<number | null | undefined>(undefined);
   const [categoryId, setCategoryId] = useState<number | undefined>(undefined);
   const [query, setQuery] = useState("");
+  // Draft only: the search field, and the ticked rows (null = not selecting).
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<number> | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [openSheet, setOpenSheet] = useState<"shop" | "category" | "language" | null>(null);
@@ -115,20 +119,10 @@ export function ListScreen({ list, categories }: ListScreenProps) {
     [shopItems, categoryId],
   );
 
-  const visibleItems = useMemo(() => {
-    const trimmed = query.trim();
-    const needle = trimmed.toLowerCase();
-    if (!needle) return categoryItems;
-    return categoryItems.filter(
-      (item) =>
-        item.nameEn.toLowerCase().includes(needle) ||
-        item.nameTa.includes(trimmed) ||
-        (item.nameTl ?? "").toLowerCase().includes(needle) ||
-        item.categoryName.toLowerCase().includes(needle) ||
-        (item.categoryNameTa ?? "").includes(trimmed) ||
-        (item.shopName ?? "").toLowerCase().includes(needle),
-    );
-  }, [categoryItems, query]);
+  const visibleItems = useMemo(
+    () => categoryItems.filter((item) => matchesListQuery(item, query)),
+    [categoryItems, query],
+  );
 
   const selectedShopName =
     shopId === undefined ? null : (shopOptions.find((option) => option.id === shopId)?.name ?? null);
@@ -265,6 +259,15 @@ export function ListScreen({ list, categories }: ListScreenProps) {
       onSelect: () => setAddOpen(true),
     });
   }
+  if (isDraft && list.items.length > 0) {
+    menuItems.push({
+      key: "select",
+      label: "Select items",
+      icon: <CheckIcon />,
+      detail: "Move or remove several",
+      onSelect: () => setSelectedIds(new Set()),
+    });
+  }
   menuItems.push({
     key: "language",
     label: "Language",
@@ -333,7 +336,7 @@ export function ListScreen({ list, categories }: ListScreenProps) {
         costs ~56px instead of ~130px and the list starts that much higher.
       */}
       <header
-        className="sticky top-0 z-20 -mx-4 flex items-center gap-2 border-b border-ios-separator bg-ios-bg/90 px-4 pb-2 backdrop-blur-xl"
+        className="sticky top-0 z-20 -mx-4 flex flex-wrap items-center gap-2 border-b border-ios-separator bg-ios-bg/90 px-4 pb-2 backdrop-blur-xl"
         style={{
           marginTop: "calc(-1 * env(safe-area-inset-top))",
           paddingTop: "calc(env(safe-area-inset-top) + 0.5rem)",
@@ -358,7 +361,7 @@ export function ListScreen({ list, categories }: ListScreenProps) {
         </Link>
 
         <h1 className="min-w-0 flex-1 truncate text-[20px] font-bold tracking-tight">
-          {list.name}
+          {isDraft && selectedIds ? `${selectedIds.size} selected` : list.name}
         </h1>
 
         {mode === "shopping" ? (
@@ -393,11 +396,74 @@ export function ListScreen({ list, categories }: ListScreenProps) {
           </button>
         ) : null}
 
-        <BurgerButton onClick={() => setMenuOpen(true)} marked={filterApplied} />
+        {isDraft && list.items.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => {
+              if (searchOpen) setQuery("");
+              setSearchOpen(!searchOpen);
+            }}
+            aria-label={searchOpen ? "Close search" : "Search this list"}
+            title={searchOpen ? "Close search" : "Search this list"}
+            className={`${ICON_BUTTON} ${
+              searchOpen ? "bg-ios-blue text-white" : "bg-ios-surface text-ios-blue"
+            }`}
+          >
+            <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" aria-hidden>
+              {searchOpen ? (
+                <path
+                  d="M6 6l12 12M18 6L6 18"
+                  stroke="currentColor"
+                  strokeWidth="2.25"
+                  strokeLinecap="round"
+                />
+              ) : (
+                <>
+                  <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" strokeWidth="2.1" />
+                  <path d="M20 20l-4.3-4.3" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+                </>
+              )}
+            </svg>
+          </button>
+        ) : null}
+
+        {isDraft && selectedIds ? (
+          <button
+            type="button"
+            onClick={() => setSelectedIds(null)}
+            className="h-9 flex-none px-1 text-[16px] font-medium text-ios-blue active:opacity-60"
+          >
+            Cancel
+          </button>
+        ) : (
+          <BurgerButton onClick={() => setMenuOpen(true)} marked={filterApplied} />
+        )}
+
+        {isDraft && searchOpen ? (
+          <input
+            autoFocus
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search Tamil, Tanglish or English name"
+            aria-label="Search this list"
+            className="h-11 w-full basis-full rounded-ios bg-ios-surface px-4 text-[17px] shadow-ios outline-none focus:ring-2 focus:ring-ios-blue"
+          />
+        ) : null}
       </header>
 
       {isDraft ? (
-        <DraftEditor list={list} />
+        <DraftEditor
+          list={list}
+          query={query}
+          selectedIds={selectedIds}
+          onSelectedChange={setSelectedIds}
+          onFinalized={() => {
+            // The draft's search field goes with it; its query must not stay
+            // behind and quietly filter the finalized list.
+            setQuery("");
+            setSearchOpen(false);
+          }}
+        />
       ) : mode === "list" ? (
         <FinalizedList
           items={visibleItems}
@@ -413,7 +479,7 @@ export function ListScreen({ list, categories }: ListScreenProps) {
         />
       )}
 
-      {/* Drafts keep DraftEditor's own filtering, so no shared search there. */}
+      {/* A draft searches from its header; its bottom bar holds the total. */}
       {!isDraft ? <ListSearchBar value={query} onChange={setQuery} /> : null}
 
       <HeaderMenu

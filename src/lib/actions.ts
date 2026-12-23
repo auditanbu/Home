@@ -334,6 +334,83 @@ export async function updateListItem(input: {
   return { ok: true };
 }
 
+/** The rows of one open list among the given ids — never another list's. */
+async function openListRows(listId: number, listItemIds: number[]) {
+  const list = await prisma.groceryList.findUnique({
+    where: { id: listId },
+    select: { status: true },
+  });
+  if (!list) return fail("List not found.");
+  if (list.status === "COMPLETED") return fail("This list is closed.");
+
+  const rows = await prisma.groceryListItem.findMany({
+    where: { listId, id: { in: listItemIds } },
+    select: { id: true, itemId: true, shopId: true },
+    orderBy: { id: "asc" },
+  });
+  if (rows.length === 0) return fail("Those items are no longer on this list.");
+  return { ok: true as const, rows };
+}
+
+/**
+ * Moves several rows to one shop. A row whose item is already listed under
+ * that shop is left where it is (one row per list, item and shop) and
+ * counted as skipped, so one clash doesn't hold up the rest.
+ */
+export async function moveListItems(input: {
+  listId: number;
+  listItemIds: number[];
+  shopId: number | null;
+}): Promise<ActionResult<{ moved: number; skipped: number }>> {
+  const found = await openListRows(input.listId, input.listItemIds);
+  if (!found.ok) return found;
+
+  const atShop = await prisma.groceryListItem.findMany({
+    where: { listId: input.listId, shopId: input.shopId },
+    select: { itemId: true },
+  });
+  const taken = new Set(atShop.map((row) => row.itemId));
+
+  const toMove: number[] = [];
+  let skipped = 0;
+  for (const row of found.rows) {
+    if (row.shopId === input.shopId) continue; // already there
+    if (taken.has(row.itemId)) {
+      skipped += 1;
+      continue;
+    }
+    taken.add(row.itemId);
+    toMove.push(row.id);
+  }
+
+  if (toMove.length > 0) {
+    await prisma.groceryListItem.updateMany({
+      where: { id: { in: toMove } },
+      data: { shopId: input.shopId },
+    });
+    revalidateList(input.listId);
+  }
+  return { ok: true, data: { moved: toMove.length, skipped } };
+}
+
+/** removeListItem for several rows at once — all of them go, or none. */
+export async function removeListItems(input: {
+  listId: number;
+  listItemIds: number[];
+}): Promise<ActionResult<{ removed: number }>> {
+  const found = await openListRows(input.listId, input.listItemIds);
+  if (!found.ok) return found;
+
+  await prisma.$transaction([
+    prisma.groceryListItem.deleteMany({ where: { id: { in: found.rows.map((row) => row.id) } } }),
+    prisma.priceHistory.deleteMany({
+      where: { listId: input.listId, itemId: { in: found.rows.map((row) => row.itemId) } },
+    }),
+  ]);
+  revalidateList(input.listId);
+  return { ok: true, data: { removed: found.rows.length } };
+}
+
 export async function removeListItem(listItemId: number): Promise<ActionResult> {
   const row = await prisma.groceryListItem.findUnique({
     where: { id: listItemId },
