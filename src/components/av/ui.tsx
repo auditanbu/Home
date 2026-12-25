@@ -3,6 +3,7 @@
 import Link from "next/link";
 
 import { monthKeyToLabel, shiftMonthKey } from "@/lib/dates";
+import { STALE_PAGE_ERROR } from "./safely";
 
 export const INPUT_CLASS =
   "h-12 w-full min-w-0 rounded-ios bg-ios-surface-2 px-4 text-[16px] outline-none ring-1 ring-inset ring-ios-separator focus:ring-2 focus:ring-ios-blue";
@@ -47,6 +48,11 @@ export function ErrorText({ error }: { error: string | null }) {
   return error ? (
     <p role="alert" className="rounded-ios bg-ios-red-soft px-3 py-2 text-[14px] text-ios-red">
       {error}
+      {error === STALE_PAGE_ERROR ? (
+        <button type="button" onClick={() => window.location.reload()} className="ml-2 font-semibold underline active:opacity-60">
+          Reload
+        </button>
+      ) : null}
     </p>
   ) : null;
 }
@@ -86,9 +92,11 @@ export function isoToDateInput(iso: string): string {
 /**
  * A picked date back to an instant: now, if it is today (so the day's lines
  * keep the order they were entered in), otherwise noon in India, which never
- * slips into another day whichever timezone reads it.
+ * slips into another day whichever timezone reads it. A cleared date gives "",
+ * which the server answers with "Pick a date."
  */
 export function dateInputToIso(date: string, keepIso?: string): string {
+  if (!date) return "";
   if (keepIso && isoToDateInput(keepIso) === date) return keepIso;
   if (date === todayIst()) return new Date().toISOString();
   return new Date(`${date}T12:00:00+05:30`).toISOString();

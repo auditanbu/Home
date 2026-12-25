@@ -9,6 +9,7 @@ import { deleteSale, markSalePaid } from "@/lib/av/actions";
 import { downloadBillPdf, SHOP_NAME, whatsappLink } from "@/lib/av/bill";
 import { AV_MODES, avProductLabel, inr, MODE_LABEL, type AvPayMode, type AvProductDTO, type AvSaleDTO } from "@/lib/av/types";
 import { AvHeader } from "./AvDashboard";
+import { safely } from "./safely";
 import { SaleSheet } from "./SaleSheet";
 import { Chip, ErrorText } from "./ui";
 
@@ -22,7 +23,7 @@ export function BillView({ sale, products }: { sale: AvSaleDTO; products: AvProd
   const remove = () => {
     if (!window.confirm(`Delete bill #${sale.billNo}? Its items go back into stock and its cash-book line is removed.`)) return;
     startTransition(async () => {
-      const result = await deleteSale(sale.id);
+      const result = await safely(() => deleteSale(sale.id));
       if (!result.ok) setError(result.error);
       else router.push("/av/sales");
     });
@@ -30,7 +31,7 @@ export function BillView({ sale, products }: { sale: AvSaleDTO; products: AvProd
 
   const markPaid = () =>
     startTransition(async () => {
-      const result = await markSalePaid(sale.id, payMode);
+      const result = await safely(() => markSalePaid(sale.id, payMode));
       if (!result.ok) setError(result.error);
       else router.refresh();
     });

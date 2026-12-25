@@ -16,6 +16,7 @@ import {
   type AvPayMode,
   type AvPurchaseDTO,
 } from "@/lib/av/types";
+import { safely } from "./safely";
 import { Chip, dateInputToIso, ErrorText, Field, INPUT_CLASS, isoToDateInput, parseAmount, PRIMARY_BUTTON, todayIst } from "./ui";
 
 const KINDS: AvLedgerKind[] = ["SALE", "PURCHASE", "OTHER"];
@@ -46,7 +47,7 @@ function EntryView({ entry, onClose, onEdit }: { entry: AvLedgerRowDTO; onClose:
   useEffect(() => {
     if (!withItems) return;
     let live = true;
-    getPurchase(entry.id).then((result) => {
+    safely(() => getPurchase(entry.id)).then((result) => {
       if (!live) return;
       if (result.ok) setPurchase(result.data.purchase);
       else setError(result.error);
@@ -171,16 +172,18 @@ function LedgerForm({ entry, onClose }: { entry: AvLedgerRowDTO | null; onClose:
     setError(null);
     const value = parseAmount(amount);
     startTransition(async () => {
-      const result = await saveLedgerEntry({
-        id: entry?.id ?? null,
-        at: dateInputToIso(date, entry?.at),
-        kind,
-        person,
-        mode,
-        received: direction === "in" ? value : 0,
-        sent: direction === "out" ? value : 0,
-        note,
-      });
+      const result = await safely(() =>
+        saveLedgerEntry({
+          id: entry?.id ?? null,
+          at: dateInputToIso(date, entry?.at),
+          kind,
+          person,
+          mode,
+          received: direction === "in" ? value : 0,
+          sent: direction === "out" ? value : 0,
+          note,
+        }),
+      );
       if (!result.ok) setError(result.error);
       else onClose();
     });
@@ -191,7 +194,7 @@ function LedgerForm({ entry, onClose }: { entry: AvLedgerRowDTO | null; onClose:
     const extra = entry.stockLines > 0 ? " The stock it bought is taken back out too." : "";
     if (!window.confirm(`Delete this line?${extra}`)) return;
     startTransition(async () => {
-      const result = await deleteLedgerEntry(entry.id);
+      const result = await safely(() => deleteLedgerEntry(entry.id));
       if (!result.ok) setError(result.error);
       else onClose();
     });
