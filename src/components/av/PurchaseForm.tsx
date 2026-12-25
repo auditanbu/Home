@@ -22,6 +22,7 @@ import {
   UNIT_LABEL,
 } from "@/lib/av/types";
 import { AvHeader } from "./AvDashboard";
+import { safely } from "./safely";
 import {
   Chip,
   dateInputToIso,
@@ -202,7 +203,7 @@ export function PurchaseForm({
     if (draft) {
       const known = new Set(products.map((p) => p.id));
       setPerson(draft.person);
-      setDate(draft.date);
+      setDate(draft.date || todayIst());
       setMode(draft.mode);
       setItems(draft.items);
       setExpenses(draft.expenses);
@@ -347,7 +348,7 @@ export function PurchaseForm({
     if (newSupplier === null) return;
     setError(null);
     startTransition(async () => {
-      const result = await addSupplier(newSupplier);
+      const result = await safely(() => addSupplier(newSupplier));
       if (!result.ok) {
         setError(result.error);
         return;
@@ -362,7 +363,7 @@ export function PurchaseForm({
     if (!newCategory) return;
     setError(null);
     startTransition(async () => {
-      const result = await addCategory(newCategory.name, newCategory.prefix);
+      const result = await safely(() => addCategory(newCategory.name, newCategory.prefix));
       if (!result.ok) {
         setError(result.error);
         return;
@@ -381,32 +382,38 @@ export function PurchaseForm({
 
   const submit = () => {
     setError(null);
+    if (!date) {
+      setError("Pick a date.");
+      return;
+    }
     const keptItems = items.filter((item) => item.qty > 0);
     if (keptItems.some((item) => item.categoryId === null)) {
       setError("Pick a category for every new item.");
       return;
     }
     startTransition(async () => {
-      const result = await savePurchase({
-        id: existing?.id ?? null,
-        kind,
-        at: dateInputToIso(date, existing?.at),
-        person,
-        mode,
-        amount: null,
-        note,
-        lines: lines.map((l) => ({ productId: l.productId, qty: l.qty, purchasePrice: parseAmount(l.cost) })),
-        newItems: keptItems.map((item) => ({
-          categoryId: item.categoryId as number,
-          code: item.code,
-          description: item.description,
-          qty: item.qty,
-          purchasePrice: parseAmount(item.purchase),
-          sellingPrice: parseAmount(item.selling),
-          unit: item.unit,
-        })),
-        expenses: filledExpenses.map((e) => ({ label: e.label, amount: parseAmount(e.amount) })),
-      });
+      const result = await safely(() =>
+        savePurchase({
+          id: existing?.id ?? null,
+          kind,
+          at: dateInputToIso(date, existing?.at),
+          person,
+          mode,
+          amount: null,
+          note,
+          lines: lines.map((l) => ({ productId: l.productId, qty: l.qty, purchasePrice: parseAmount(l.cost) })),
+          newItems: keptItems.map((item) => ({
+            categoryId: item.categoryId as number,
+            code: item.code,
+            description: item.description,
+            qty: item.qty,
+            purchasePrice: parseAmount(item.purchase),
+            sellingPrice: parseAmount(item.selling),
+            unit: item.unit,
+          })),
+          expenses: filledExpenses.map((e) => ({ label: e.label, amount: parseAmount(e.amount) })),
+        }),
+      );
       if (!result.ok) {
         setError(result.error);
         return;
@@ -423,7 +430,7 @@ export function PurchaseForm({
     if (!window.confirm(`Delete ${what}, and its courier/travel lines go too.`)) return;
     setError(null);
     startTransition(async () => {
-      const result = await deleteLedgerEntry(existing.id);
+      const result = await safely(() => deleteLedgerEntry(existing.id));
       if (!result.ok) {
         setError(result.error);
         return;

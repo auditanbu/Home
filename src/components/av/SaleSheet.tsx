@@ -5,6 +5,7 @@ import { useMemo, useState, useTransition } from "react";
 import { Sheet } from "@/components/Sheet";
 import { saveSale } from "@/lib/av/actions";
 import { AV_MODES, avProductLabel, inr, MODE_LABEL, type AvPayMode, type AvProductDTO, type AvSaleDTO, type AvSaleStatus } from "@/lib/av/types";
+import { safely } from "./safely";
 import {
   Chip,
   dateInputToIso,
@@ -88,18 +89,20 @@ export function SaleSheet({
   const submit = () => {
     setError(null);
     startTransition(async () => {
-      const result = await saveSale({
-        id: sale?.id ?? null,
-        soldAt: dateInputToIso(date, sale?.soldAt),
-        customerName,
-        customerPhone,
-        mode,
-        status,
-        discount: parseAmount(discount),
-        shipping: parseAmount(shipping),
-        note,
-        items: lines.map((line) => ({ productId: line.productId, qty: line.qty, unitPrice: parseAmount(line.price) })),
-      });
+      const result = await safely(() =>
+        saveSale({
+          id: sale?.id ?? null,
+          soldAt: dateInputToIso(date, sale?.soldAt),
+          customerName,
+          customerPhone,
+          mode,
+          status,
+          discount: parseAmount(discount),
+          shipping: parseAmount(shipping),
+          note,
+          items: lines.map((line) => ({ productId: line.productId, qty: line.qty, unitPrice: parseAmount(line.price) })),
+        }),
+      );
       if (!result.ok) {
         setError(result.error);
         return;

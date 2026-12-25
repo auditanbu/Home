@@ -18,6 +18,7 @@ import {
   type AvProductDTO,
   type AvUnit,
 } from "@/lib/av/types";
+import { safely } from "./safely";
 import { Chip, ErrorText, Field, INPUT_CLASS, parseAmount, PRIMARY_BUTTON } from "./ui";
 
 export function ProductSheet({
@@ -71,7 +72,7 @@ export function ProductSheet({
   const run = (action: () => Promise<{ ok: true } | { ok: false; error: string }>, after?: () => void) => {
     setError(null);
     startTransition(async () => {
-      const result = await action();
+      const result = await safely(action);
       if (!result.ok) setError(result.error);
       else after?.();
     });
@@ -103,7 +104,7 @@ export function ProductSheet({
     if (!newCategory) return;
     setError(null);
     startTransition(async () => {
-      const result = await addCategory(newCategory.name, newCategory.prefix);
+      const result = await safely(() => addCategory(newCategory.name, newCategory.prefix));
       if (!result.ok) {
         setError(result.error);
         return;
